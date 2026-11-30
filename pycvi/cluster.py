@@ -22,10 +22,11 @@ from .config import (
 )
 from .exceptions import ShapeError, EmptyClusterError
 
+
 def compute_center(
-    cluster: np.ndarray,
-    keepdims: bool = False,
-    avg_kwargs: dict = {},
+        cluster: np.ndarray,
+        keepdims: bool = False,
+        avg_kwargs: dict = {},
 ) -> np.ndarray:
     """
     Compute the center of a cluster.
@@ -106,7 +107,7 @@ def compute_center(
     # Regular case
     # center shape: (d)
     if len(dims) == 2:
-        #TODO: allow for different types of center
+        # TODO: allow for different types of center
         center = np.mean(cluster, axis=0).reshape(-1)
 
     # Time series case
@@ -123,14 +124,14 @@ def compute_center(
             center = elastic_barycenter_average(
                 np.swapaxes(cluster, 1, 2),
                 **avg_kwargs_final,
-                )
+            )
 
             center = np.swapaxes(center, 0, 1)
 
     else:
         msg = (
-            "Clusters should be of dimension (N, d*w_t) or (N, w_t, d)."
-            + "and not " + str(dims)
+                "Clusters should be of dimension (N, d*w_t) or (N, w_t, d)."
+                + "and not " + str(dims)
         )
         raise ShapeError(msg)
 
@@ -139,11 +140,12 @@ def compute_center(
 
     return center
 
+
 def compute_centers(
-    X: np.ndarray,
-    clusters: List[List[int]] = [],
-    keepdims: bool = False,
-    avg_kwargs: dict = {},
+        X: np.ndarray,
+        clusters: List[List[int]] = [],
+        keepdims: bool = False,
+        avg_kwargs: dict = {},
 ) -> List[np.ndarray]:
     """
     Compute the centers of all clusters.
@@ -346,11 +348,11 @@ def generate_uniform(
 
 
 def prepare_data(
-    X: np.ndarray,
-    ts_dist: bool = False,
-    window: dict = None,
-    transformer: callable = None,
-    scaler = StandardScaler(),
+        X: np.ndarray,
+        ts_dist: bool = False,
+        window: dict = None,
+        transformer: callable = None,
+        scaler=StandardScaler(),
 ) -> Union[List[np.ndarray], np.ndarray]:
     """
     Data to be used for computing clusters and CVIs
@@ -413,14 +415,14 @@ def prepare_data(
 
     # Scaling for each variable and not time step wise
     if scaler is not None:
-        X_trans = scaler.transform(X_trans.reshape(N*T, d)).reshape(N, T, d)
+        X_trans = scaler.transform(X_trans.reshape(N * T, d)).reshape(N, T, d)
 
     # If we use sliding windows, we return a list of extracted windows
     if window is not None:
 
         for t in range(T):
             ind = window["origin"][t]
-            extracted_window = X_trans[:,ind,:]
+            extracted_window = X_trans[:, ind, :]
             if ts_dist:
                 # List of T (N, w_t, d) arrays
                 X_clus.append(extracted_window)
@@ -442,6 +444,7 @@ def prepare_data(
     # - a list of 1 (N, T, d) array  if ts_dist but not sliding window
     # - a list of 1 (N, T*d) array if ts_dist and sliding window were not used
     return X_clus
+
 
 def sliding_window(T: int, w: int) -> dict:
     """
@@ -531,10 +534,10 @@ def sliding_window(T: int, w: int) -> dict:
         The information related to the sliding windows of length :math:`w` extracted from time-series of length :math:`T`.
     """
     # Boundaries between regular cases and extreme ones
-    ind_start = (w-1)//2
-    ind_end = T-1 - w//2
-    pad_l = (w-1)//2
-    pad_r = (w//2)
+    ind_start = (w - 1) // 2
+    ind_end = T - 1 - w // 2
+    pad_l = (w - 1) // 2
+    pad_r = (w // 2)
     window = {}
     window["padding_left"] = pad_l
     window["padding_right"] = pad_r
@@ -543,36 +546,37 @@ def sliding_window(T: int, w: int) -> dict:
     # ------- Real length of the time window -------
     window["length"] = [w for t in range(T)]
     window["length"][:ind_start] = [
-        t + (1 + w//2)
+        t + (1 + w // 2)
         for t in range(0, ind_start)
     ]
     window["length"][ind_end:] = [
-        T-1-t + (w+1)//2
+        T - 1 - t + (w + 1) // 2
         for t in range(ind_end, T)
     ]
     # ------- Midpoint in the window reference -------
     # Note that the end case is the same as the base case
-    window["midpoint_w"] = [(w-1)//2 for t in range(T)]
-    window["midpoint_w"][:ind_start]  = [ t for t in range(0, ind_start) ]
+    window["midpoint_w"] = [(w - 1) // 2 for t in range(T)]
+    window["midpoint_w"][:ind_start] = [t for t in range(0, ind_start)]
     # ------- Midpoint in the origin reference -------
     window["midpoint_o"] = [t for t in range(T)]
     # ------- Original indices -------
     window["origin"] = [
         # add a +1 to the range to include last original index
-        list(range( (t - (w-1)//2),  (t + w//2) + 1))
+        list(range((t - (w - 1) // 2), (t + w // 2) + 1))
         for t in range(T)
     ]
-    window["origin"][:ind_start]  = [
+    window["origin"][:ind_start] = [
         # add a +1 to the range to include last original index
-        list(range(0, (t + w//2) + 1))
+        list(range(0, (t + w // 2) + 1))
         for t in range(0, ind_start)
     ]
     window["origin"][ind_end:] = [
         # Note that the left side is the same as the base case
-        list(range( (t - (w-1)//2),  (T-1) + 1 ))
+        list(range((t - (w - 1) // 2), (T - 1) + 1))
         for t in range(ind_end, T)
     ]
     return window
+
 
 def get_clustering(y: np.ndarray) -> List[List[int]]:
     """
@@ -612,10 +616,11 @@ def get_clustering(y: np.ndarray) -> List[List[int]]:
         clusters.append(cluster)
     return clusters
 
+
 def _generate_clustering(
-    model_class,
-    model_kw : Dict = {},
-    fit_predict_kw : Dict = {},
+        model_class,
+        model_kw: Dict = {},
+        fit_predict_kw: Dict = {},
 ) -> List[List[int]]:
     """
     Generate a clustering instance with the given model/fit parameters
@@ -649,19 +654,20 @@ def _generate_clustering(
 
     return clusters
 
+
 def generate_all_clusterings(
-    data: np.ndarray,
-    model_class,
-    n_clusters_range: Sequence = None,
-    ts_dist: bool = True,
-    time_window: int = None,
-    transformer: callable = None,
-    scaler = StandardScaler(),
-    model_kw: dict = {},
-    fit_predict_kw: dict = {},
-    model_class_kw: dict = {},
-    return_list: bool = False,
-    verbose: int = 0,
+        data: np.ndarray,
+        model_class,
+        n_clusters_range: Sequence = None,
+        ts_dist: bool = True,
+        time_window: int = None,
+        transformer: callable = None,
+        scaler=StandardScaler(),
+        model_kw: dict = {},
+        fit_predict_kw: dict = {},
+        model_class_kw: dict = {},
+        return_list: bool = False,
+        verbose: int = 0,
 ) -> Union[List[Dict[int, List[List[int]]]], Dict[int, List[List[int]]]]:
     """
     Generate all clusterings for the given data and clustering model.
@@ -753,10 +759,10 @@ def generate_all_clusterings(
     data_copy = set_data_shape(data)
     (N, T, d) = data_copy.shape
     if scaler is not None:
-        scaler.fit(data_copy.reshape(N*T, d))
+        scaler.fit(data_copy.reshape(N * T, d))
 
     if n_clusters_range is None:
-        n_clusters_range = range(N+1)
+        n_clusters_range = range(N + 1)
 
     # Should the output be a List[Dict] or a Dict?
     if time_window is not None:
@@ -793,9 +799,9 @@ def generate_all_clusterings(
         # clustering model
         model_kw, fit_predict_kw, model_class_kw = _get_model_parameters(
             model_class,
-            model_kw = model_kw,
-            fit_predict_kw = fit_predict_kw,
-            model_class_kw = model_class_kw,
+            model_kw=model_kw,
+            fit_predict_kw=fit_predict_kw,
+            model_class_kw=model_class_kw,
         )
         # Update fit_predict_kw with the data
         if len(X_clus.shape) == 3:
@@ -818,11 +824,11 @@ def generate_all_clusterings(
                 t_start = time.time()
 
                 # print('Code executed in %.2f s' %(t_end - t_start))
-                try :
+                try:
                     clusters = _generate_clustering(
                         model_class,
-                        model_kw = model_kw,
-                        fit_predict_kw = fit_predict_kw,
+                        model_kw=model_kw,
+                        fit_predict_kw=fit_predict_kw,
                     )
                 except EmptyClusterError as e:
                     if verbose >= 1:
@@ -832,7 +838,7 @@ def generate_all_clusterings(
                 if verbose >= 2:
                     dt = t_end - t_start
                     msg = (
-                        f"Clustering with {n_clusters} clusters generated in:"+ f" {dt:.2f}s."
+                            f"Clustering with {n_clusters} clusters generated in:" + f" {dt:.2f}s."
                     )
                     print(msg, flush=True)
 
