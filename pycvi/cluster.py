@@ -217,11 +217,12 @@ def compute_centers(
     ]
     return centers
 
+
 def generate_uniform(
-    data: np.ndarray,
-    zero_type: str = "bounds",
-    N_zero: int = 10,
-    rng = np.random.default_rng(611),
+        data: np.ndarray,
+        zero_type: str = "bounds",
+        N_zero: int = 10,
+        rng=np.random.default_rng(611),
 ) -> List[np.ndarray]:
     """
     Generate ``N_zero`` samples from a uniform distribution based on data.
@@ -238,10 +239,15 @@ def generate_uniform(
         distribution to sample from in the case :math:`k=0`, by default
         ``"bounds"``. Possible options:
 
-        - ``"variance"``: the uniform distribution is defined such that
-          it has the same variance and mean as the original data.
         - ``"bounds"``: the uniform distribution is defined such that it
           has the same bounds as the original data.
+        - ``"pca"``: the uniform distribution is defined over a box
+          aligned with the principal components of the original data
+          (method (b) in Tibshirani et al., 2001, "Estimating the
+          number of clusters in a data set via the gap statistic",
+          Section 4).
+        - ``"variance"``: the uniform distribution is defined such that
+          it has the same variance and mean as the original data.
 
     N_zero : int, optional
         Number of uniform distributions sampled, by default 10
@@ -258,16 +264,7 @@ def generate_uniform(
     # Determines how to measure the score of the 0th component
     # TODO: We should use a mean and a var that makes sense in the
     # case of Time series
-    if zero_type == 'variance':
-        # Get the parameters of the uniform distrib using mean and variance
-        # mean = (1/2)*(a+b)
-        # var  = (1/12)*(b-a)**2
-        var = np.var(data, axis=0, keepdims=True)[0]
-        mean = np.mean(data, axis=0, keepdims=True)[0]
-
-        mins = (2*mean - np.sqrt(12*var)) / 2
-        maxs = (2*mean + np.sqrt(12*var)) / 2
-    else:
+    if zero_type == 'bounds':
         # Get the parameters of the uniform distrib using min and max We
         # keep all the dims except the first one (Hence the 0) because
         # The number of datapoints dimension will be added in members_0 in
@@ -278,13 +275,73 @@ def generate_uniform(
         mins = np.amin(data, axis=0, keepdims=True)[0]
         maxs = np.amax(data, axis=0, keepdims=True)[0]
 
-    # Generate N_zero samples from a uniform distribution with shape
-    # the same shape as data
-    l_data0 = [
-        rng.uniform(low=mins, high=maxs, size=data.shape)
-        for _ in range(N_zero)
-    ]
+        # Sample N_zero datasets uniformly inside the box, each with
+        # the same shape as data
+        l_data0 = [
+            rng.uniform(low=mins, high=maxs, size=data.shape)
+            for _ in range(N_zero)
+        ]
+    elif zero_type == 'pca':
+        # Tibshirani et al. (2001), "Estimating the number of clusters
+        # in a data set via the gap statistic", Section 4, method (b)
+        N = data.shape[0]
+        X = data.reshape(N, -1)
+
+        # Centre the columns
+        mean = np.mean(X, axis=0)
+        Xc = X - mean
+
+        # SVD: Xc = U D V^T  (rows of Vt are the principal directions)
+        _, _, Vt = np.linalg.svd(Xc, full_matrices=False)
+
+        # Rotate into PC coordinates: X' = Xc V
+        X_rot = Xc @ Vt.T
+
+        # Box = ranges of the columns of X'
+        mins = np.amin(X_rot, axis=0)
+        maxs = np.amax(X_rot, axis=0)
+
+        l_data0 = []
+        # Generate N_zero reference datasets, each drawn uniformly
+        # from the PCA-aligned bounding box of the data
+        for _ in range(N_zero):
+            # Sample Z' uniformly inside the box (in PC coordinates)
+            Z_rot = rng.uniform(low=mins, high=maxs, size=(N, len(mins)))
+
+            # Rotate back to feature space: Z = Z' V^T
+            Z_centred = Z_rot @ Vt
+
+            # Shift back to where the data lives
+            Z = Z_centred + mean
+
+            # Restore the original shape
+            Z = Z.reshape(data.shape)
+
+            l_data0.append(Z)
+    elif zero_type == 'variance':
+        # Get the parameters of the uniform distrib using mean and variance
+        # mean = (1/2)*(a+b)
+        # var  = (1/12)*(b-a)**2
+        var = np.var(data, axis=0, keepdims=True)[0]
+        mean = np.mean(data, axis=0, keepdims=True)[0]
+
+        mins = (2 * mean - np.sqrt(12 * var)) / 2
+        maxs = (2 * mean + np.sqrt(12 * var)) / 2
+
+        # Sample N_zero datasets uniformly inside the box, each with
+        # the same shape as data
+        l_data0 = [
+            rng.uniform(low=mins, high=maxs, size=data.shape)
+            for _ in range(N_zero)
+        ]
+    else:
+        raise ValueError(
+            "zero_type must be one of 'bounds', 'pca' or 'variance', "
+            f"got {zero_type!r}"
+        )
+
     return l_data0
+
 
 def prepare_data(
     X: np.ndarray,
