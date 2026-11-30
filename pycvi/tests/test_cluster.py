@@ -12,19 +12,45 @@ from ..cluster import (
     generate_uniform, compute_center, compute_centers
 )
 
+
 def test_generate_uniform():
     """
-    Test shapes of the output
+    Test type and shapes of the output for each zero_type.
+    Test with both data shapes: (N, T, d) and (N, T * d).
+    """
+    N_zero = 36
+    for multivariate in [True, False]:
+        data, time = mini(multivariate=multivariate)
+        (N, T, d) = data.shape
+        # generate_uniform receives data in one of two shapes, depending
+        # on ts_dist in prepare_data:
+        # (N, T, d) when ts_dist=True, (N, T * d) when ts_dist=False
+        # (time merged into the features)
+        for X in [data, data.reshape(N, T * d)]:
+            for zero_type in ["bounds", "pca", "variance"]:
+                l_data0 = generate_uniform(X, zero_type=zero_type, N_zero=N_zero)
+                assert type(l_data0) == list
+                assert len(l_data0) == N_zero
+                for data0 in l_data0:
+                    assert type(data0) == np.ndarray
+                    assert data0.shape == X.shape
+
+
+def test_generate_uniform_same_shape_across_zero_types():
+    """
+    Test that all zero_types ("bounds", "pca" and "variance") give the
+    same output shape, for both data shapes (N, T, d) and (N, T * d).
     """
     for multivariate in [True, False]:
         data, time = mini(multivariate=multivariate)
-        N_zero = 36
         (N, T, d) = data.shape
-        l_data0 = generate_uniform(data, N_zero=N_zero)
-        assert type(l_data0) == list
-        assert len(l_data0) == N_zero
-        assert type(l_data0[0]) == np.ndarray
-        assert l_data0[0].shape == (N, T, d)
+        for X in [data, data.reshape(N, T * d)]:
+            shapes = {
+                zero_type: generate_uniform(X, zero_type=zero_type)[0].shape
+                for zero_type in ["bounds", "pca", "variance"]
+            }
+            assert shapes["bounds"] == shapes["pca"] == shapes["variance"]
+
 
 def test_prepare_data():
     """
