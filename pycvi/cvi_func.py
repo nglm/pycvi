@@ -19,10 +19,11 @@ from .cluster import (
 )
 from .exceptions import ShapeError
 
+
 def _clusters_from_uniform(
-    X: np.ndarray,
-    n_clusters: int,
-    random_state : Union[int, RandomState, Generator] = 221,
+        X: np.ndarray,
+        n_clusters: int,
+        random_state: Union[int, RandomState, Generator] = 221,
 ) -> List[List[int]]:
     """Cluster a uniform sample with k-means.
 
@@ -83,10 +84,11 @@ def _clusters_from_uniform(
 
     return clusters
 
+
 def _compute_Wk(
-    X: np.ndarray,
-    clusters: List[List[int]],
-    dist_kwargs: dict = {},
+        X: np.ndarray,
+        clusters: List[List[int]],
+        dist_kwargs: dict = {},
 ) -> float:
     """Compute pooled within-cluster sum of squares (WCSS).
 
@@ -117,14 +119,15 @@ def _compute_Wk(
         np.sum(np.square(f_pdist(X[c], dist_kwargs=dist_kwargs)))
         for c in clusters
     ]
-    Wk = float(np.sum([intra/(2*ni) for (ni, intra) in zip(nis, d_intra)]))
+    Wk = float(np.sum([intra / (2 * ni) for (ni, intra) in zip(nis, d_intra)]))
     return Wk
 
+
 def _dist_centroids_to_global(
-    X: np.ndarray,
-    clusters: List[List[int]],
-    dist_kwargs: dict = {},
-    avg_kwargs: dict = {},
+        X: np.ndarray,
+        clusters: List[List[int]],
+        dist_kwargs: dict = {},
+        avg_kwargs: dict = {},
 ) -> List[float]:
     """Compute distances between cluster centroids and the global centroid.
 
@@ -163,12 +166,13 @@ def _dist_centroids_to_global(
     ]
     return dist
 
+
 def _dist_between_centroids(
-    X: np.ndarray,
-    clusters: List[List[int]],
-    all: bool = False,
-    dist_kwargs: dict = {},
-    avg_kwargs: dict = {},
+        X: np.ndarray,
+        clusters: List[List[int]],
+        all: bool = False,
+        dist_kwargs: dict = {},
+        avg_kwargs: dict = {},
 ) -> Union[List[float], List[List[float]]]:
     """Compute pairwise distances between cluster centroids.
 
@@ -210,7 +214,7 @@ def _dist_between_centroids(
         if all:
             dist = [
                 [
-                # pairwise distances between cluster centroids.
+                    # pairwise distances between cluster centroids.
                     float(f_cdist(
                         center1,
                         center2,
@@ -222,13 +226,13 @@ def _dist_between_centroids(
         else:
             nested_dist = [
                 [
-                # pairwise distances between cluster centroids.
+                    # pairwise distances between cluster centroids.
                     float(f_cdist(
                         center1,
                         center2,
                         dist_kwargs=dist_kwargs
                     ))
-                    for j, center2 in enumerate(centers[i+1:])
+                    for j, center2 in enumerate(centers[i + 1:])
                 ] for i, center1 in enumerate(centers[:-1])
             ]
 
@@ -238,12 +242,13 @@ def _dist_between_centroids(
         # If we compute all the pairwise distances, each distance appear twice
     return dist
 
+
 def _dist_to_centroids(
-    X: np.ndarray,
-    clusters: List[List[int]],
-    squared: bool = False,
-    dist_kwargs: dict = {},
-    avg_kwargs: dict = {},
+        X: np.ndarray,
+        clusters: List[List[int]],
+        squared: bool = False,
+        dist_kwargs: dict = {},
+        avg_kwargs: dict = {},
 ) -> List[np.ndarray]:
     """
     Compute (potentially squared) distances from points to their centroid.
@@ -284,12 +289,13 @@ def _dist_to_centroids(
 
     return dist
 
+
 def _sum_dist_to_centroids(
-    X : np.ndarray,
-    clusters: List[List[int]],
-    squared: bool = False,
-    dist_kwargs: dict = {},
-    avg_kwargs: dict = {},
+        X: np.ndarray,
+        clusters: List[List[int]],
+        squared: bool = False,
+        dist_kwargs: dict = {},
+        avg_kwargs: dict = {},
 ) -> List[float]:
     """
     Sum (potentially squared) distances to centroids per cluster.
@@ -326,12 +332,13 @@ def _sum_dist_to_centroids(
 
     return res
 
+
 def _sum_sum_dist_to_centroids(
-    X : np.ndarray,
-    clusters: List[List[int]],
-    squared: bool = False,
-    dist_kwargs: dict = {},
-    avg_kwargs: dict = {},
+        X: np.ndarray,
+        clusters: List[List[int]],
+        squared: bool = False,
+        dist_kwargs: dict = {},
+        avg_kwargs: dict = {},
 ) -> float:
     """
     Sum of summed (potentially squared) distances to centroids.
@@ -359,22 +366,23 @@ def _sum_sum_dist_to_centroids(
         Sum of the per-cluster sums of distances to centroids.
     """
 
-    res = float(np.sum( _sum_dist_to_centroids(
+    res = float(np.sum(_sum_dist_to_centroids(
         X, clusters, squared=squared, dist_kwargs=dist_kwargs,
-            avg_kwargs=avg_kwargs,
+        avg_kwargs=avg_kwargs,
     )))
 
     return res
 
+
 def gap_statistic(
-    X : np.ndarray,
-    clusters: List[List[int]],
-    k: int = None,
-    B: int = 10,
-    zero_type: str = "variance",
-    rng = np.random.default_rng(611),
-    return_s: bool = False,
-    dist_kwargs: dict = {},
+        X: np.ndarray,
+        clusters: List[List[int]],
+        k: int = None,
+        B: int = 10,
+        zero_type: str = "variance",
+        rng=np.random.default_rng(611),
+        return_s: bool = False,
+        dist_kwargs: dict = {},
 ) -> Union[float, Tuple[float, float]]:
     """Compute the gap statistic for a clustering.
 
@@ -436,23 +444,24 @@ def gap_statistic(
             s = 0.
         elif return_s:
             # Compute standard deviation of wcss of the references dataset
-            sd = np.sqrt( (1/B) * np.sum(
-                [(wcss_rand - mean_wcss_rand)**2]
+            sd = np.sqrt((1 / B) * np.sum(
+                [(wcss_rand - mean_wcss_rand) ** 2]
             ))
             # Apply formula
-            s = float(np.sqrt(1+(1/B)) * sd)
+            s = float(np.sqrt(1 + (1 / B)) * sd)
 
     if return_s:
         return gap, s
     else:
         return gap
 
+
 def score_function(
-    X : np.ndarray,
-    clusters: List[List[int]],
-    k: int =None,
-    dist_kwargs: dict = {},
-    avg_kwargs: dict = {},
+        X: np.ndarray,
+        clusters: List[List[int]],
+        k: int = None,
+        dist_kwargs: dict = {},
+        avg_kwargs: dict = {},
 ) -> float:
     """Compute the score function index for a clustering.
 
@@ -493,8 +502,7 @@ def score_function(
         )
     )
 
-    bdc = 1/(N*k) * np.sum( np.multiply(nis, sq_dist_centroids_to_global) )
-
+    bdc = 1 / (N * k) * np.sum(np.multiply(nis, sq_dist_centroids_to_global))
 
     # List[float]: sum of squared distances to centroids
     sum_sq_dist_to_centroids = _sum_dist_to_centroids(
@@ -510,15 +518,16 @@ def score_function(
 
     return sf
 
+
 def hartigan(
-    X : np.ndarray,
-    clusters: List[List[int]],
-    k:int = None,
-    clusters_next: List[List[int]] = None,
-    X1: np.ndarray = None,
-    rng = np.random.default_rng(611),
-    dist_kwargs: dict = {},
-    avg_kwargs: dict = {},
+        X: np.ndarray,
+        clusters: List[List[int]],
+        k: int = None,
+        clusters_next: List[List[int]] = None,
+        X1: np.ndarray = None,
+        rng=np.random.default_rng(611),
+        dist_kwargs: dict = {},
+        avg_kwargs: dict = {},
 ) -> float:
     """Compute the Hartigan index for a clustering.
 
@@ -556,7 +565,7 @@ def hartigan(
     # we'll have Wk=0
     if k == N:
         return None
-    elif k == N-1:
+    elif k == N - 1:
         return None
     # If we haven't computed the case k+1
     elif clusters_next is None:
@@ -574,7 +583,7 @@ def hartigan(
         Wk = np.mean(l_Wk)
         Wk_next = _compute_Wk(X1, clusters, dist_kwargs)
         # We use the normal formula but with k=1 so that we get the
-        res = (Wk/Wk_next - 1)*(N-1-1)
+        res = (Wk / Wk_next - 1) * (N - 1 - 1)
     # Regular case
     else:
         Wk = _compute_Wk(X, clusters, dist_kwargs)
@@ -582,16 +591,17 @@ def hartigan(
         if Wk_next == 0:
             res = np.inf
         else:
-            res = (Wk/Wk_next - 1)*(N-k-1)
+            res = (Wk / Wk_next - 1) * (N - k - 1)
 
     res = float(res)
     return res
 
+
 def silhouette(
-    X : np.ndarray,
-    clusters: List[List[int]],
-    dist_kwargs: dict = {},
-    avg_kwargs: dict = {},
+        X: np.ndarray,
+        clusters: List[List[int]],
+        dist_kwargs: dict = {},
+        avg_kwargs: dict = {},
 ) -> float:
     """Compute the silhouette score for a clustering.
 
@@ -615,58 +625,66 @@ def silhouette(
         Silhouette score.
     """
 
-    S_i1 = []
+    # Follows Rousseeuw (1987), "Silhouettes: a graphical aid to the
+    # interpretation and validation of cluster analysis"
+
+    # Silhouette width s(i) of every object i in the dataset
+    s_all = []
     nis = [len(c) for c in clusters]
 
     for i1, c1 in enumerate(clusters):
 
-        # --- Compute 'a' for all x (=X[m]) in c1 (excluding x in c1) --
-        # Case in which there is only x in a
+        # For a singleton, s(i) = 0 (Rousseeuw 1987, p. 56: "When
+        # cluster A contains only a single object ... we simply set
+        # s(i) equal to zero.")
         if nis[i1] == 1:
-            a = [0]
+            s_all.append(0)
+            continue
+
+        # --- Compute 'a' for all x (=X[m]) in c1 (excluding x in c1) --
         # It is usually written as a mean, but since we have to exclude
         # x in c1, we don't get the same number of operations
-        else:
-            a = [
-                (1/(nis[i1]-1)) * np.sum(
-                    f_cdist(X[c1], X[m], dist_kwargs=dist_kwargs)
-                ) for m in c1
-            ]
+        a = [
+            (1 / (nis[i1] - 1)) * np.sum(
+                f_cdist(X[c1], X[m], dist_kwargs=dist_kwargs)
+            ) for m in c1
+        ]
 
-        # Compute 'b' for all x (=X[m]) in c1
+        # Compute 'b' for all x (=X[m]) in c1: mean distance to the
+        # closest other cluster
         b = [np.amin([
-                np.mean(f_cdist(
-                    X[c2],
-                    np.expand_dims(X[m], 0),
-                    dist_kwargs=dist_kwargs
-                )) for i2, c2 in enumerate(clusters) if i1 != i2
-            ]) for m in c1]
+            np.mean(f_cdist(
+                X[c2],
+                np.expand_dims(X[m], 0),
+                dist_kwargs=dist_kwargs
+            )) for i2, c2 in enumerate(clusters) if i1 != i2
+        ]) for m in c1]
 
-        # Silhouette score for cluster c1
-        # The usual formula is written a sum divided by the number of x,
-        # which is the mean
-        S_i1.append(np.mean(
-            [
-                (b_x - a_x) / (np.amax([b_x, a_x]))
-                # To address the case of 2 singletons being equal
-                if (a_x != 0 or b_x != 0) else 0
-                for (a_x, b_x) in zip(a, b)]
-        ))
+        # Silhouette width s(i) = (b - a) / max(a, b) of each x in c1
+        s_all.extend([
+            (b_x - a_x) / (np.amax([b_x, a_x]))
+            # To address the case a = b = 0 (identical points)
+            if (a_x != 0 or b_x != 0) else 0
+            for (a_x, b_x) in zip(a, b)
+        ])
 
-    # Silhouette score of the clustering
-    # The usual formula is written a sum divided by k, which is the mean
-    S = float(np.mean(S_i1))
+    # Silhouette score of the clustering: mean of s(i) over all N
+    # objects, so that each object has the same weight (Rousseeuw 1987,
+    # p. 59: "the overall average silhouette width ... is simply the
+    # average of the s(i) for all objects i in the whole data set")
+    S = float(np.mean(s_all))
     return S
 
+
 def CH(
-    X : np.ndarray,
-    clusters: List[List[int]],
-    k: int = None,
-    X1: np.ndarray = None,
-    zero_type: str = "variance",
-    rng = np.random.default_rng(611),
-    dist_kwargs: dict = {},
-    avg_kwargs: dict = {},
+        X: np.ndarray,
+        clusters: List[List[int]],
+        k: int = None,
+        X1: np.ndarray = None,
+        zero_type: str = "variance",
+        rng=np.random.default_rng(611),
+        dist_kwargs: dict = {},
+        avg_kwargs: dict = {},
 ) -> float:
     """Compute the Calinski–Harabasz (CH) index for a clustering.
 
@@ -747,7 +765,7 @@ def CH(
         else:
             CH = - N * (sep / comp)
     elif k == N:
-        CH=0.
+        CH = 0.
     # Normal case
     else:
         nis = [len(c) for c in clusters]
@@ -771,18 +789,19 @@ def CH(
         if comp == 0:
             CH = np.inf
         else:
-            CH = (N-k) / (k-1) * (sep / comp)
+            CH = (N - k) / (k - 1) * (sep / comp)
 
     CH = float(CH)
     return CH
 
+
 def MB(
-    X : np.ndarray,
-    clusters: List[List[int]],
-    k: int = None,
-    p: int = 2,
-    dist_kwargs: dict = {},
-    avg_kwargs: dict = {},
+        X: np.ndarray,
+        clusters: List[List[int]],
+        k: int = None,
+        p: int = 2,
+        dist_kwargs: dict = {},
+        avg_kwargs: dict = {},
 ) -> float:
     """Compute the Maulik–Bandyopadhyay index for a clustering.
 
@@ -811,7 +830,7 @@ def MB(
         Maulik–Bandyopadhyay index.
     """
     N = len(X)
-    if k == 1 or k==N:
+    if k == 1 or k == N:
         I = 0.
     else:
 
@@ -824,23 +843,24 @@ def MB(
 
         Dk = np.amax(
             _dist_between_centroids(
-                X, clusters, dist_kwargs=dist_kwargs,avg_kwargs=avg_kwargs,
+                X, clusters, dist_kwargs=dist_kwargs, avg_kwargs=avg_kwargs,
             )
         )
 
         if Ek == 0:
             I = np.inf
         else:
-            I = (1/k * E1/Ek * Dk)**p
+            I = (1 / k * E1 / Ek * Dk) ** p
 
     I = float(I)
 
     return I
 
+
 def _var(
-    X : np.ndarray,
-    dist_kwargs: dict = {},
-    avg_kwargs: dict = {},
+        X: np.ndarray,
+        dist_kwargs: dict = {},
+        avg_kwargs: dict = {},
 ) -> np.ndarray:
     """Compute the variance vector used in the SD index.
 
@@ -867,7 +887,7 @@ def _var(
         Var = [
             # shape is then (N, 1*w_t) or (N, w_t, 1)
             np.mean(np.square(
-                f_cdist(X[:, d:d+1], center[:, d:d+1], dist_kwargs=dist_kwargs)
+                f_cdist(X[:, d:d + 1], center[:, d:d + 1], dist_kwargs=dist_kwargs)
             ))
             for d in range(X.shape[-1])
         ]
@@ -876,8 +896,8 @@ def _var(
             # shape is then (N, 1*w_t) or (N, w_t, 1)
             np.mean(np.square(
                 f_cdist(
-                    X[:, :, d:d+1],
-                    center[:, :, d:d+1],
+                    X[:, :, d:d + 1],
+                    center[:, :, d:d + 1],
                     dist_kwargs=dist_kwargs
                 )
             ))
@@ -885,11 +905,12 @@ def _var(
         ]
     return np.array(Var)
 
+
 def _dis(
-    X : np.ndarray,
-    clusters: List[List[int]],
-    dist_kwargs: dict = {},
-    avg_kwargs: dict = {},
+        X: np.ndarray,
+        clusters: List[List[int]],
+        dist_kwargs: dict = {},
+        avg_kwargs: dict = {},
 ) -> float:
     """Compute the dispersion term used in the SD index.
 
@@ -936,11 +957,12 @@ def _dis(
 
     return dis
 
+
 def _scat(
-    X : np.ndarray,
-    clusters: List[List[int]],
-    dist_kwargs: dict = {},
-    avg_kwargs: dict = {},
+        X: np.ndarray,
+        clusters: List[List[int]],
+        dist_kwargs: dict = {},
+        avg_kwargs: dict = {},
 ) -> float:
     """Compute the scatter term used in SD and SDbw indices.
 
@@ -973,20 +995,21 @@ def _scat(
         _var(X, dist_kwargs=dist_kwargs, avg_kwargs=avg_kwargs)
     )
 
-    scat = float(1/k * np.sum([
+    scat = float(1 / k * np.sum([
         np.linalg.norm(
             _var(X[c], dist_kwargs=dist_kwargs, avg_kwargs=avg_kwargs)
-        )/total_var
+        ) / total_var
         for c in clusters
     ]))
     return scat
 
+
 def SD_index(
-    X : np.ndarray,
-    clusters: List[List[int]],
-    alpha: float = None,
-    dist_kwargs: dict = {},
-    avg_kwargs: dict = {},
+        X: np.ndarray,
+        clusters: List[List[int]],
+        alpha: float = None,
+        dist_kwargs: dict = {},
+        avg_kwargs: dict = {},
 ) -> float:
     """Compute the SD index for a clustering.
 
@@ -1018,7 +1041,6 @@ def SD_index(
 
     # If alpha is None, assume that k_max = N
     if alpha is None:
-
         alpha_aux = [
             np.sum(f_cdist(X, np.expand_dims(x, 0), dist_kwargs=dist_kwargs))
             for x in X
@@ -1038,11 +1060,12 @@ def SD_index(
     res = float(alpha * scat + dis)
     return res
 
+
 def SDbw_index(
-    X : np.ndarray,
-    clusters: List[List[int]],
-    dist_kwargs: dict = {},
-    avg_kwargs: dict = {},
+        X: np.ndarray,
+        clusters: List[List[int]],
+        dist_kwargs: dict = {},
+        avg_kwargs: dict = {},
 ) -> float:
     """Compute the SDbw index for a clustering.
 
@@ -1080,8 +1103,8 @@ def SDbw_index(
     # Get each (i-j) pair in a flat list and get each pair only once
     nested_ijs = [
         [
-            (i, j) for j in range(i+1, k)
-        ] for i in range(k-1)
+            (i, j) for j in range(i + 1, k)
+        ] for i in range(k - 1)
     ]
 
     ijs = sum(nested_ijs, [])
@@ -1089,13 +1112,13 @@ def SDbw_index(
     # Get the list of midpoints between each pair of cluster center i and j
     # note that u_ij = u_ji and all terms then appear twice
     # We decide to keep each element only once
-    u_ijs = [(centers[i] + centers[j])/2 for (i,j) in ijs]
+    u_ijs = [(centers[i] + centers[j]) / 2 for (i, j) in ijs]
 
     # Concatenate datapoints corresponding to each u_ij
     # (i.e. datapoints in C_i and C_j)
     X_ijs = [
         np.concatenate((X[clusters[i]], X[clusters[j]]), axis=0)
-        for (i,j) in ijs
+        for (i, j) in ijs
     ]
 
     # k (nix1)-arrays of distances to centroids for each cluster
@@ -1105,7 +1128,7 @@ def SDbw_index(
 
     # Referred as "the average standard deviation of clusters" in the
     # article
-    stdev = float(1/k * np.sqrt(np.sum([
+    stdev = float(1 / k * np.sqrt(np.sum([
         np.linalg.norm(_var(X[c]))
         for c in clusters
     ])))
@@ -1122,35 +1145,36 @@ def SDbw_index(
     # distance to u_ij smaller than stdev
     # each d_m is a (n_ij) array of distances to the midpoint u_ij
     densities_ij = [
-        np.sum(np.where( d_m <= stdev, np.ones_like(d_m), np.zeros_like(d_m)))
+        np.sum(np.where(d_m <= stdev, np.ones_like(d_m), np.zeros_like(d_m)))
         for d_m in d_to_midpoints
     ]
 
     # density of each clusters
     # d_i is the (nix1)-array of distances between elements of Ci and ci
     densities_i = [
-        np.sum(np.where( d_i <= stdev, np.ones_like(d_i), np.zeros_like(d_i)))
+        np.sum(np.where(d_i <= stdev, np.ones_like(d_i), np.zeros_like(d_i)))
         for d_i in d_to_centroids
     ]
     max_densities_ij = [
-        np.amax([densities_i[i], densities_i[j]]) for (i,j) in ijs
+        np.amax([densities_i[i], densities_i[j]]) for (i, j) in ijs
     ]
 
     # The factor 2 is because a term for the pair ij is the same as for ji
     # And we computed only pairs with i<j
-    dens_bw = 1/(k*(k-1)) * 2 * np.sum([
-        d_ij/max_d_ij if max_d_ij!=0 else np.inf
+    dens_bw = 1 / (k * (k - 1)) * 2 * np.sum([
+        d_ij / max_d_ij if max_d_ij != 0 else np.inf
         for (d_ij, max_d_ij) in zip(densities_ij, max_densities_ij)
     ])
 
     res = float(scat + dens_bw)
     return res
 
+
 def dunn(
-    X : np.ndarray,
-    clusters: List[List[int]],
-    dist_kwargs: dict = {},
-    avg_kwargs: dict = {},
+        X: np.ndarray,
+        clusters: List[List[int]],
+        dist_kwargs: dict = {},
+        avg_kwargs: dict = {},
 ) -> float:
     """Compute the Dunn index for a clustering.
 
@@ -1173,7 +1197,7 @@ def dunn(
     float
         Dunn index.
     """
-    k=len(clusters)
+    k = len(clusters)
     N = len(X)
 
     # This score is not defined for k=N or k=1
@@ -1183,8 +1207,8 @@ def dunn(
     # Get each (i-j) pair in a flat list and get each pair only once
     nested_ijs = [
         [
-            (i, j) for j in range(i+1, k)
-        ] for i in range(k-1)
+            (i, j) for j in range(i + 1, k)
+        ] for i in range(k - 1)
     ]
 
     ijs = sum(nested_ijs, [])
@@ -1209,15 +1233,16 @@ def dunn(
     if denominator == 0:
         res = np.inf
     else:
-        res = float( numerator / denominator)
+        res = float(numerator / denominator)
 
     return res
 
+
 def xie_beni(
-    X : np.ndarray,
-    clusters: List[List[int]],
-    dist_kwargs: dict = {},
-    avg_kwargs: dict = {},
+        X: np.ndarray,
+        clusters: List[List[int]],
+        dist_kwargs: dict = {},
+        avg_kwargs: dict = {},
 ) -> float:
     """Compute the Xie–Beni index for a clustering.
 
@@ -1251,7 +1276,7 @@ def xie_beni(
         # _dist_between_centroids gives a list of floats
         # sq_dist_between_centroids is then a list floats as well
         sq_dist_between_centroids = [
-            d**2 for d in _dist_between_centroids(
+            d ** 2 for d in _dist_between_centroids(
                 X, clusters, dist_kwargs=dist_kwargs, avg_kwargs=avg_kwargs,
             )
         ]
@@ -1269,16 +1294,17 @@ def xie_beni(
         if denominator == 0:
             XB = np.inf
         else:
-            XB = (1/N) * (sq_dist_to_centroids / denominator)
+            XB = (1 / N) * (sq_dist_to_centroids / denominator)
 
     XB = float(XB)
     return XB
 
+
 def xie_beni_star(
-    X : np.ndarray,
-    clusters: List[List[int]],
-    dist_kwargs: dict = {},
-    avg_kwargs: dict = {},
+        X: np.ndarray,
+        clusters: List[List[int]],
+        dist_kwargs: dict = {},
+        avg_kwargs: dict = {},
 ) -> float:
     """Compute the Xie–Beni* (XB*) index for a clustering.
 
@@ -1316,7 +1342,6 @@ def xie_beni_star(
             )
         ]
 
-
         numerator = np.amax([
             # _dist_to_centroids gives a list of (N_C, 1) arrays
             np.mean(d) for d in _dist_to_centroids(
@@ -1335,12 +1360,13 @@ def xie_beni_star(
     XB = float(XB)
     return XB
 
+
 def davies_bouldin(
-    X : np.ndarray,
-    clusters: List[List[int]],
-    p: int = 2,
-    dist_kwargs: dict = {},
-    avg_kwargs: dict = {},
+        X: np.ndarray,
+        clusters: List[List[int]],
+        p: int = 2,
+        dist_kwargs: dict = {},
+        avg_kwargs: dict = {},
 ) -> float:
     """Compute the Davies–Bouldin (DB) index for a clustering.
 
@@ -1380,7 +1406,7 @@ def davies_bouldin(
 
     nis = [len(c) for c in clusters]
     S_is = [
-        (1/ni)**(1/p) * np.sum(d**p)**(1/p)
+        (1 / ni) ** (1 / p) * np.sum(d ** p) ** (1 / p)
         for (ni, d) in zip(nis, dist_to_centroids)
     ]
 
@@ -1416,7 +1442,7 @@ def davies_bouldin(
         np.amax(R_ijs) for i in range(k)
     ]
 
-    DB = (1/k) * np.sum(R_is)
+    DB = (1 / k) * np.sum(R_is)
     DB = float(DB)
 
     return DB
