@@ -225,19 +225,21 @@ def generate_uniform(
         rng=np.random.default_rng(611),
 ) -> List[np.ndarray]:
     """
-    Generate ``N_zero`` samples from a uniform distribution based on data.
+    Generate ``N_zero`` samples from a uniform distribution based on ``data``.
 
     ``data`` and each element of the returned ``l_data0`` have the same
-    shape, either ``(N, T, d)`` or ``(N, T*d)`` if ``ts_dist=True``.
+    shape, which depends on how ``data`` was prepared by
+    :func:`prepare_data`: ``(N, T, d)`` if ``ts_dist=True`` was used,
+    ``(N, T * d)`` otherwise.
 
     Parameters
     ----------
     data : np.ndarray
-        The original dataset
+        The original dataset.
     zero_type : str, optional
-        Determines how to parametrize the uniform
-        distribution to sample from in the case :math:`k=0`, by default
-        ``"bounds"``. Possible options:
+        Determines how to parametrize the uniform distribution to sample
+        from in the case :math:`k = 0`, by default ``"bounds"``.
+        Possible options:
 
         - ``"bounds"``: the uniform distribution is defined such that it
           has the same bounds as the original data.
@@ -250,28 +252,27 @@ def generate_uniform(
           it has the same variance and mean as the original data.
 
     N_zero : int, optional
-        Number of uniform distributions sampled, by default 10
+        Number of uniform distributions sampled, by default 10.
     rng : A numpy Random Generator, optional
-        The numpy random generator to use to sample from the uniform
-        distribution, by default np.random.default_rng(611)
+        The numpy random generator used to sample from the uniform
+        distribution, by default ``np.random.default_rng(611)``.
 
     Returns
     -------
     List[np.ndarray]
         A list of samples from a uniform distribution, parametrized
-        according to the original dataset given `data`
+        according to the original dataset ``data``.
     """
-    # Determines how to measure the score of the 0th component
-    # TODO: We should use a mean and a var that makes sense in the
-    # case of Time series
+    # Determine how to measure the score of the 0th component
+    # TODO: We should use a mean and a var that make sense in the
+    # case of time series
     if zero_type == 'bounds':
-        # Get the parameters of the uniform distrib using min and max We
-        # keep all the dims except the first one (Hence the 0) because
-        # The number of datapoints dimension will be added in members_0 in
-        # the List comprehension
-        # data of shape (N, T, d) even if d and T were initially omitted
-        # mins and max of shape (T, d) (the [0] is to get rid of the N
-        # dim)
+        # Get the parameters of the uniform distribution using min and
+        # max. We keep all the dims except the first one (hence the [0])
+        # because the number of datapoints dimension is added back when
+        # sampling.
+        # Data of shape (N, T, d) even if d and T were initially omitted.
+        # Mins and maxs of shape (T, d) (the [0] gets rid of the N dim).
         mins = np.amin(data, axis=0, keepdims=True)[0]
         maxs = np.amax(data, axis=0, keepdims=True)[0]
 
@@ -287,11 +288,11 @@ def generate_uniform(
         N = data.shape[0]
         X = data.reshape(N, -1)
 
-        # Centre the columns
+        # Center the columns
         mean = np.mean(X, axis=0)
         Xc = X - mean
 
-        # SVD: Xc = U D V^T  (rows of Vt are the principal directions)
+        # SVD: Xc = U D V^T (rows of Vt are the principal directions)
         _, _, Vt = np.linalg.svd(Xc, full_matrices=False)
 
         # Rotate into PC coordinates: X' = Xc V
@@ -309,19 +310,20 @@ def generate_uniform(
             Z_rot = rng.uniform(low=mins, high=maxs, size=(N, len(mins)))
 
             # Rotate back to feature space: Z = Z' V^T
-            Z_centred = Z_rot @ Vt
+            Z_centered = Z_rot @ Vt
 
             # Shift back to where the data lives
-            Z = Z_centred + mean
+            Z = Z_centered + mean
 
             # Restore the original shape
             Z = Z.reshape(data.shape)
 
             l_data0.append(Z)
     elif zero_type == 'variance':
-        # Get the parameters of the uniform distrib using mean and variance
-        # mean = (1/2)*(a+b)
-        # var  = (1/12)*(b-a)**2
+        # Get the parameters of the uniform distribution using mean and
+        # variance:
+        # mean = (1/2) * (a + b)
+        # var  = (1/12) * (b - a)**2
         var = np.var(data, axis=0, keepdims=True)[0]
         mean = np.mean(data, axis=0, keepdims=True)[0]
 
