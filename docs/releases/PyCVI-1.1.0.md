@@ -1,4 +1,4 @@
-# PyCVI 1.2.0 release notes
+# PyCVI 1.1.0 release notes
 
 2026/XX/XX
 
@@ -14,6 +14,7 @@ This version supports Python versions 3.11 to 3.14.
 - Full control over random_state and the random state can be an int, a RandomState or a Generator.
 - CVIs, `compute_all_scores`, `generate_all_clusterings` can now be used with clustering methods that don't necessarily take the number of clusters k as their main parameter.
 - CVIs that are monotonous now raise a ValueError if they are used with clusterings where the number of clusters k is not the main parameter.
+- VI can now take an array of labels instead of a list of clusters
 
 ## Changes
 
