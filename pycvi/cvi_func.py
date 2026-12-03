@@ -86,6 +86,7 @@ def _clusters_from_uniform(
 
     return clusters
 
+
 def _compute_Wk(
     X: np.ndarray,
     clusters: List[List[int]],
@@ -122,6 +123,7 @@ def _compute_Wk(
     ]
     Wk = float(np.sum([intra/(2*ni) for (ni, intra) in zip(nis, d_intra)]))
     return Wk
+
 
 def _dist_centroids_to_global(
     X: np.ndarray,
@@ -165,6 +167,7 @@ def _dist_centroids_to_global(
         for center in centers
     ]
     return dist
+
 
 def _dist_between_centroids(
     X: np.ndarray,
@@ -241,6 +244,7 @@ def _dist_between_centroids(
         # If we compute all the pairwise distances, each distance appear twice
     return dist
 
+
 def _dist_to_centroids(
     X: np.ndarray,
     clusters: List[List[int]],
@@ -287,6 +291,7 @@ def _dist_to_centroids(
 
     return dist
 
+
 def _sum_dist_to_centroids(
     X : np.ndarray,
     clusters: List[List[int]],
@@ -329,6 +334,7 @@ def _sum_dist_to_centroids(
 
     return res
 
+
 def _sum_sum_dist_to_centroids(
     X : np.ndarray,
     clusters: List[List[int]],
@@ -368,6 +374,7 @@ def _sum_sum_dist_to_centroids(
     )))
 
     return res
+
 
 def gap_statistic(
     X : np.ndarray,
@@ -451,6 +458,7 @@ def gap_statistic(
     else:
         return gap
 
+
 def score_function(
     X : np.ndarray,
     clusters: List[List[int]],
@@ -517,6 +525,7 @@ def score_function(
     sf = float(1 - (1 / (np.exp(np.exp(bdc - wdc)))))
 
     return sf
+
 
 def hartigan(
     X : np.ndarray,
@@ -596,11 +605,12 @@ def hartigan(
     res = float(res)
     return res
 
+
 def silhouette(
-    X : np.ndarray,
-    clusters: List[List[int]],
-    dist_kwargs: dict = {},
-    avg_kwargs: dict = {},
+        X: np.ndarray,
+        clusters: List[List[int]],
+        dist_kwargs: dict = {},
+        avg_kwargs: dict = {},
 ) -> float:
     """Compute the silhouette score for a clustering.
 
@@ -627,48 +637,56 @@ def silhouette(
         Silhouette score.
     """
 
-    S_i1 = []
+    # Follows Rousseeuw (1987), "Silhouettes: a graphical aid to the
+    # interpretation and validation of cluster analysis"
+
+    # Silhouette width s(i) of every object i in the dataset
+    s_all = []
     nis = [len(c) for c in clusters]
 
     for i1, c1 in enumerate(clusters):
 
-        # --- Compute 'a' for all x (=X[m]) in c1 (excluding x in c1) --
-        # Case in which there is only x in a
+        # For a singleton, s(i) = 0 (Rousseeuw 1987, p. 56: "When
+        # cluster A contains only a single object ... we simply set
+        # s(i) equal to zero.")
         if nis[i1] == 1:
-            a = [0]
+            s_all.append(0)
+            continue
+
+        # --- Compute 'a' for all x (=X[m]) in c1 (excluding x in c1) --
         # It is usually written as a mean, but since we have to exclude
         # x in c1, we don't get the same number of operations
-        else:
-            a = [
-                (1/(nis[i1]-1)) * np.sum(
-                    f_cdist(X[c1], X[m], dist_kwargs=dist_kwargs)
-                ) for m in c1
-            ]
+        a = [
+            (1 / (nis[i1] - 1)) * np.sum(
+                f_cdist(X[c1], X[m], dist_kwargs=dist_kwargs)
+            ) for m in c1
+        ]
 
-        # Compute 'b' for all x (=X[m]) in c1
+        # Compute 'b' for all x (=X[m]) in c1: mean distance to the
+        # closest other cluster
         b = [np.amin([
-                np.mean(f_cdist(
-                    X[c2],
-                    np.expand_dims(X[m], 0),
-                    dist_kwargs=dist_kwargs
-                )) for i2, c2 in enumerate(clusters) if i1 != i2
-            ]) for m in c1]
+            np.mean(f_cdist(
+                X[c2],
+                np.expand_dims(X[m], 0),
+                dist_kwargs=dist_kwargs
+            )) for i2, c2 in enumerate(clusters) if i1 != i2
+        ]) for m in c1]
 
-        # Silhouette score for cluster c1
-        # The usual formula is written a sum divided by the number of x,
-        # which is the mean
-        S_i1.append(np.mean(
-            [
-                (b_x - a_x) / (np.amax([b_x, a_x]))
-                # To address the case of 2 singletons being equal
-                if (a_x != 0 or b_x != 0) else 0
-                for (a_x, b_x) in zip(a, b)]
-        ))
+        # Silhouette width s(i) = (b - a) / max(a, b) of each x in c1
+        s_all.extend([
+            (b_x - a_x) / (np.amax([b_x, a_x]))
+            # To address the case a = b = 0 (identical points)
+            if (a_x != 0 or b_x != 0) else 0
+            for (a_x, b_x) in zip(a, b)
+        ])
 
-    # Silhouette score of the clustering
-    # The usual formula is written a sum divided by k, which is the mean
-    S = float(np.mean(S_i1))
+    # Silhouette score of the clustering: mean of s(i) over all N
+    # objects, so that each object has the same weight (Rousseeuw 1987,
+    # p. 59: "the overall average silhouette width ... is simply the
+    # average of the s(i) for all objects i in the whole data set")
+    S = float(np.mean(s_all))
     return S
+
 
 def CH(
     X : np.ndarray,
@@ -789,6 +807,7 @@ def CH(
     CH = float(CH)
     return CH
 
+
 def MB(
     X : np.ndarray,
     clusters: List[List[int]],
@@ -852,6 +871,7 @@ def MB(
 
     return I
 
+
 def _var(
     X : np.ndarray,
     dist_kwargs: dict = {},
@@ -899,6 +919,7 @@ def _var(
             for d in range(X.shape[-1])
         ]
     return np.array(Var)
+
 
 def _dis(
     X : np.ndarray,
@@ -951,6 +972,7 @@ def _dis(
 
     return dis
 
+
 def _scat(
     X : np.ndarray,
     clusters: List[List[int]],
@@ -995,6 +1017,7 @@ def _scat(
         for c in clusters
     ]))
     return scat
+
 
 def SD_index(
     X : np.ndarray,
@@ -1056,6 +1079,7 @@ def SD_index(
 
     res = float(alpha * scat + dis)
     return res
+
 
 def SDbw_index(
     X : np.ndarray,
@@ -1168,6 +1192,7 @@ def SDbw_index(
     res = float(scat + dens_bw)
     return res
 
+
 def dunn(
     X : np.ndarray,
     clusters: List[List[int]],
@@ -1238,6 +1263,7 @@ def dunn(
 
     return res
 
+
 def xie_beni(
     X : np.ndarray,
     clusters: List[List[int]],
@@ -1302,6 +1328,7 @@ def xie_beni(
     XB = float(XB)
     return XB
 
+
 def xie_beni_star(
     X : np.ndarray,
     clusters: List[List[int]],
@@ -1365,6 +1392,7 @@ def xie_beni_star(
 
     XB = float(XB)
     return XB
+
 
 def davies_bouldin(
     X : np.ndarray,
