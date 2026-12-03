@@ -25,10 +25,11 @@ from .config import (
 from .exceptions import ShapeError, EmptyClusterError
 from ._utils import _check_model_ids
 
+
 def compute_center(
-    cluster: np.ndarray,
-    keepdims: bool = False,
-    avg_kwargs: dict = {},
+        cluster: np.ndarray,
+        keepdims: bool = False,
+        avg_kwargs: dict = {},
 ) -> np.ndarray:
     """
     Compute the center of a cluster.
@@ -103,7 +104,7 @@ def compute_center(
     # Regular case
     # center shape: (d)
     if len(dims) == 2:
-        #TODO: allow for different types of center
+        # TODO: allow for different types of center
         center = np.mean(cluster, axis=0).reshape(-1)
 
     # Time series case
@@ -120,14 +121,14 @@ def compute_center(
             center = elastic_barycenter_average(
                 np.swapaxes(cluster, 1, 2),
                 **avg_kwargs_final,
-                )
+            )
 
             center = np.swapaxes(center, 0, 1)
 
     else:
         msg = (
-            "Clusters should be of dimension (N, d*w_t) or (N, w_t, d)."
-            + "and not " + str(dims)
+                "Clusters should be of dimension (N, d*w_t) or (N, w_t, d)."
+                + "and not " + str(dims)
         )
         raise ShapeError(msg)
 
@@ -136,11 +137,12 @@ def compute_center(
 
     return center
 
+
 def compute_centers(
-    X: np.ndarray,
-    clusters: List[List[int]] = [],
-    keepdims: bool = False,
-    avg_kwargs: dict = {},
+        X: np.ndarray,
+        clusters: List[List[int]] = [],
+        keepdims: bool = False,
+        avg_kwargs: dict = {},
 ) -> List[np.ndarray]:
     """
     Compute the centers of all clusters.
@@ -215,6 +217,7 @@ def compute_centers(
     ]
     return centers
 
+
 def generate_uniform(
     data: np.ndarray,
     zero_type: str = "bounds",
@@ -222,68 +225,123 @@ def generate_uniform(
     rng: Union[Generator, int, RandomState] = np.random.default_rng(611),
 ) -> List[np.ndarray]:
     """
-    Generate ``N_zero`` samples from a uniform distribution based on data.
+    Generate ``N_zero`` samples from a uniform distribution based on ``data``.
 
-    ``data`` and each element of the returned list have the same shape.
+    ``data`` and each element of the returned list have the same shape
+    (``(N, T, d)`` or ``(N, T * d)``).
 
     Parameters
     ----------
     data : np.ndarray
         The original dataset, with shape ``(N, T, d)`` or ``(N, T*d)``.
     zero_type : str, optional
-        Determines how to parametrize the uniform
-        distribution to sample from in the case :math:`k=0`, by default
-        ``"bounds"``. Possible options:
+        Determines how to parametrize the uniform distribution to sample
+        from in the case :math:`k = 0`, by default ``"bounds"``.
+        Possible options:
 
-        - ``"variance"``: the uniform distribution is defined such that
-          it has the same variance and mean as the original data.
         - ``"bounds"``: the uniform distribution is defined such that it
           has the same bounds as the original data.
+        - ``"pca"``: the uniform distribution is defined over a box
+          aligned with the principal components of the original data
+          (method (b) in Tibshirani et al., 2001, "Estimating the
+          number of clusters in a data set via the gap statistic",
+          Section 4).
+        - ``"variance"``: the uniform distribution is defined such that
+          it has the same variance and mean as the original data.
 
     N_zero : int, optional
         Number of uniform distributions sampled, by default 10
     rng : Union[Generator, int, RandomState], optional
         The numpy random generator to use to sample from the uniform
-        distribution, by default np.random.default_rng(611)
+        distribution, by default ``np.random.default_rng(611)``
 
     Returns
     -------
     List[np.ndarray]
-        A list of samples from uniform distributions, parameterized
+        A list of samples from a uniform distribution, parametrized
         according to the original dataset ``data``.
     """
-    rng = set_random_state(rng, Generator)
-
-    # Determines how to measure the score of the 0th component
-    # TODO: We should use a mean and a var that makes sense in the
-    # case of Time series
-    if zero_type == 'variance':
-        # Get the parameters of the uniform distrib using mean and variance
-        # mean = (1/2)*(a+b)
-        # var  = (1/12)*(b-a)**2
-        var = np.var(data, axis=0, keepdims=True)[0]
-        mean = np.mean(data, axis=0, keepdims=True)[0]
-
-        mins = (2*mean - np.sqrt(12*var)) / 2
-        maxs = (2*mean + np.sqrt(12*var)) / 2
-    else:
-        # Get the parameters of the uniform distrib using min and max We
-        # keep all the dims except the first one (Hence the 0) because
-        # The number of datapoints dimension will be added in members_0 in
-        # the List comprehension
-        # data of shape (N, T, d) even if d and T were initially omitted
-        # mins and max of shape (T, d) (the [0] is to get rid of the N
-        # dim)
+    # Determine how to measure the score of the 0th component
+    # TODO: We should use a mean and a var that make sense in the
+    # case of time series
+    if zero_type == 'bounds':
+        # Get the parameters of the uniform distribution using min and
+        # max. We keep all the dims except the first one (hence the [0])
+        # because the number of datapoints dimension is added back when
+        # sampling.
+        # Data of shape (N, T, d) even if d and T were initially omitted.
+        # Mins and maxs of shape (T, d) (the [0] gets rid of the N dim).
         mins = np.amin(data, axis=0, keepdims=True)[0]
         maxs = np.amax(data, axis=0, keepdims=True)[0]
 
-    # Generate N_zero samples from a uniform distribution with shape
-    # the same shape as data
-    l_data0 = [
-        rng.uniform(low=mins, high=maxs, size=data.shape)
-        for _ in range(N_zero)
-    ]
+        # Sample N_zero datasets uniformly inside the box, each with
+        # the same shape as data
+        l_data0 = [
+            rng.uniform(low=mins, high=maxs, size=data.shape)
+            for _ in range(N_zero)
+        ]
+    elif zero_type == 'pca':
+        # Tibshirani et al. (2001), "Estimating the number of clusters
+        # in a data set via the gap statistic", Section 4, method (b)
+        N = data.shape[0]
+        X = data.reshape(N, -1)
+
+        # Center the columns
+        mean = np.mean(X, axis=0)
+        Xc = X - mean
+
+        # SVD: Xc = U D V^T (rows of Vt are the principal directions)
+        _, _, Vt = np.linalg.svd(Xc, full_matrices=False)
+
+        # Rotate into PC coordinates: X' = Xc V
+        X_rot = Xc @ Vt.T
+
+        # Box = ranges of the columns of X'
+        mins = np.amin(X_rot, axis=0)
+        maxs = np.amax(X_rot, axis=0)
+
+        l_data0 = []
+        # Generate N_zero reference datasets, each drawn uniformly
+        # from the PCA-aligned bounding box of the data
+        for _ in range(N_zero):
+            # Sample Z' uniformly inside the box (in PC coordinates)
+            Z_rot = rng.uniform(low=mins, high=maxs, size=(N, len(mins)))
+
+            # Rotate back to feature space: Z = Z' V^T
+            Z_centered = Z_rot @ Vt
+
+            # Shift back to where the data lives
+            Z = Z_centered + mean
+
+            # Restore the original shape
+            Z = Z.reshape(data.shape)
+
+            l_data0.append(Z)
+    elif zero_type == 'variance':
+        # Get the parameters of the uniform distribution using mean and
+        # variance:
+        # mean = (1/2) * (a + b)
+        # var  = (1/12) * (b - a)**2
+        var = np.var(data, axis=0, keepdims=True)[0]
+        mean = np.mean(data, axis=0, keepdims=True)[0]
+
+        mins = (2 * mean - np.sqrt(12 * var)) / 2
+        maxs = (2 * mean + np.sqrt(12 * var)) / 2
+
+        # Sample N_zero datasets uniformly inside the box, each with
+        # the same shape as data
+        l_data0 = [
+            rng.uniform(low=mins, high=maxs, size=data.shape)
+            for _ in range(N_zero)
+        ]
+    else:
+        raise ValueError(
+            "zero_type must be one of 'bounds', 'pca' or 'variance', "
+            f"got {zero_type!r}"
+        )
+
     return l_data0
+
 
 def prepare_data(
     X: np.ndarray,
@@ -355,14 +413,14 @@ def prepare_data(
 
     # Scaling for each variable and not time step wise
     if scaler is not None:
-        X_trans = scaler.transform(X_trans.reshape(N*T, d)).reshape(N, T, d)
+        X_trans = scaler.transform(X_trans.reshape(N * T, d)).reshape(N, T, d)
 
     # If we use sliding windows, we return a list of extracted windows
     if window is not None:
 
         for t in range(T):
             ind = window["origin"][t]
-            extracted_window = X_trans[:,ind,:]
+            extracted_window = X_trans[:, ind, :]
             if ts_dist:
                 # List of T (N, w_t, d) arrays
                 X_clus.append(extracted_window)
@@ -384,6 +442,7 @@ def prepare_data(
     # - a list of 1 (N, T, d) array  if ts_dist but not sliding window
     # - a list of 1 (N, T*d) array if ts_dist and sliding window were not used
     return X_clus
+
 
 def sliding_window(T: int, w: int) -> dict:
     """
@@ -474,10 +533,10 @@ def sliding_window(T: int, w: int) -> dict:
         time series of length :math:`T`.
     """
     # Boundaries between regular cases and extreme ones
-    ind_start = (w-1)//2
-    ind_end = T-1 - w//2
-    pad_l = (w-1)//2
-    pad_r = (w//2)
+    ind_start = (w - 1) // 2
+    ind_end = T - 1 - w // 2
+    pad_l = (w - 1) // 2
+    pad_r = (w // 2)
     window = {}
     window["padding_left"] = pad_l
     window["padding_right"] = pad_r
@@ -486,36 +545,37 @@ def sliding_window(T: int, w: int) -> dict:
     # ------- Real length of the time window -------
     window["length"] = [w for t in range(T)]
     window["length"][:ind_start] = [
-        t + (1 + w//2)
+        t + (1 + w // 2)
         for t in range(0, ind_start)
     ]
     window["length"][ind_end:] = [
-        T-1-t + (w+1)//2
+        T - 1 - t + (w + 1) // 2
         for t in range(ind_end, T)
     ]
     # ------- Midpoint in the window reference -------
     # Note that the end case is the same as the base case
-    window["midpoint_w"] = [(w-1)//2 for t in range(T)]
-    window["midpoint_w"][:ind_start]  = [ t for t in range(0, ind_start) ]
+    window["midpoint_w"] = [(w - 1) // 2 for t in range(T)]
+    window["midpoint_w"][:ind_start] = [t for t in range(0, ind_start)]
     # ------- Midpoint in the origin reference -------
     window["midpoint_o"] = [t for t in range(T)]
     # ------- Original indices -------
     window["origin"] = [
         # add a +1 to the range to include last original index
-        list(range( (t - (w-1)//2),  (t + w//2) + 1))
+        list(range((t - (w - 1) // 2), (t + w // 2) + 1))
         for t in range(T)
     ]
-    window["origin"][:ind_start]  = [
+    window["origin"][:ind_start] = [
         # add a +1 to the range to include last original index
-        list(range(0, (t + w//2) + 1))
+        list(range(0, (t + w // 2) + 1))
         for t in range(0, ind_start)
     ]
     window["origin"][ind_end:] = [
         # Note that the left side is the same as the base case
-        list(range( (t - (w-1)//2),  (T-1) + 1 ))
+        list(range((t - (w - 1) // 2), (T - 1) + 1))
         for t in range(ind_end, T)
     ]
     return window
+
 
 def get_clustering(y: np.ndarray) -> List[List[int]]:
     """
@@ -555,6 +615,7 @@ def get_clustering(y: np.ndarray) -> List[List[int]]:
         clusters.append(cluster)
     return clusters
 
+
 def _generate_clustering(
     model_class: Callable,
     model_kw : Dict = {},
@@ -591,6 +652,7 @@ def _generate_clustering(
     clusters = get_clustering(labels)
 
     return clusters
+
 
 def generate_all_clusterings(
     data: np.ndarray,
@@ -745,7 +807,7 @@ def generate_all_clusterings(
     data_copy = set_data_shape(data)
     (N, T, d) = data_copy.shape
     if scaler is not None:
-        scaler.fit(data_copy.reshape(N*T, d))
+        scaler.fit(data_copy.reshape(N * T, d))
 
     # If n_clusters_range is provided, use a dummy value for model_ids
     if n_clusters_range is not None:
@@ -834,11 +896,11 @@ def generate_all_clusterings(
                 # ---------- Fit & predict using clustering model-------
                 t_start = time.time()
 
-                try :
+                try:
                     clusters = _generate_clustering(
                         model_class,
-                        model_kw = model_kw,
-                        fit_predict_kw = fit_predict_kw,
+                        model_kw=model_kw,
+                        fit_predict_kw=fit_predict_kw,
                     )
                 except EmptyClusterError as e:
                     if verbose >= 1:
@@ -857,7 +919,7 @@ def generate_all_clusterings(
                 if verbose >= 2:
                     dt = t_end - t_start
                     msg = (
-                        f"Clustering with {n_clusters} clusters generated in:"+ f" {dt:.2f}s."
+                            f"Clustering with {n_clusters} clusters generated in:" + f" {dt:.2f}s."
                     )
                     print(msg, flush=True)
 
