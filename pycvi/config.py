@@ -3,12 +3,15 @@
 import numpy as np
 from sklearn.cluster import KMeans
 from sklearn.mixture import GaussianMixture
-from typing import List, Sequence, Union, Any, Dict, Tuple
+from numpy.random import RandomState, Generator
+from typing import List, Sequence, Union, Any, Dict, Tuple, Optional
+from copy import deepcopy
+
 from .exceptions import ShapeError
 
 def set_data_shape(X: np.ndarray) -> np.ndarray:
     """
-    Returns a copy of the data but with the right shape (N, T, d)
+    Return a copy of the data with standardized shape ``(N, T, d)``.
 
     Acceptable input shapes and their corresponding output shapes:
 
@@ -19,23 +22,22 @@ def set_data_shape(X: np.ndarray) -> np.ndarray:
     Parameters
     ----------
     X : np.ndarray
-        Original data
+        Original data.
 
     Returns
     -------
     np.ndarray
-        The same data but re-shaped to match the requirements of the
-        PyCVI package
+        A copy of ``X`` reshaped to match the requirements of PyCVI.
 
     Raises
     ------
     ShapeError
         Raised if only one sample was given.
     ShapeError
-        Raised if an invalid shape dimensions was provided
-        (1<=dimensions<=3)
+        Raised if an invalid number of dimensions was provided
+        (the number of dimensions must be between 1 and 3).
     """
-    X_copy = np.copy(X)  #Original Data
+    X_copy = np.copy(X)
 
     # Variable dimension
     shape = X_copy.shape
@@ -53,11 +55,73 @@ def set_data_shape(X: np.ndarray) -> np.ndarray:
         X_copy = np.expand_dims(X_copy, axis=1)
     elif len(shape) != 3:
         raise ShapeError(
-            "Invalid shape of datapoints provided: {shape}. "
+            f"Invalid shape of datapoints provided: {shape}. "
             + "Please provide a valid shape: "
             + "`(N,)` or `(N, d)` or `(N, T, d)`"
         )
     return X_copy
+
+def set_random_state(
+    rng: Union[Generator, int, RandomState],
+    rtype: type,
+) -> Union[Generator, int, RandomState]:
+    """
+    Set the random state to a given type.
+
+    Scikit-learn and aeon use ``numpy.random.RandomState`` (or an integer
+    seed), while NumPy encourages the use of ``numpy.random.Generator``.
+    This function converts between these supported random-state types.
+
+    Parameters
+    ----------
+    rng : Union[np.random.Generator, int, np.random.RandomState]
+        The random state to convert. It can be a
+        `numpy.random.Generator`, an
+        integer seed, or a `numpy.random.RandomState`.
+    rtype : type
+        The type of random state to return. It can be a
+        `numpy.random.Generator`, an integer seed type, or a
+        `numpy.random.RandomState`.
+
+    Returns
+    -------
+    Union[np.random.Generator, int, np.random.RandomState]
+        The random state of the specified type.
+
+    Raises
+    ------
+    ValueError
+        If ``rng`` is not a valid random-state value.
+    ValueError
+        If ``rtype`` is not one of the supported random-state types.
+    """
+    # Base case: the given type is the correct type, then do nothing
+    if isinstance(rng, rtype):
+        return rng
+
+    # Otherwise make everything an int first
+    # Instanciate a rng if an int was given
+    if isinstance(rng, Generator):
+        # From Generator to int
+        seed = int(rng.integers(10000))
+    elif isinstance(rng, RandomState):
+        # From RandomState to int
+        seed = int(rng.randint(10000))
+    elif isinstance(rng, int):
+        seed = rng
+    else:
+        raise ValueError(f"Invalid RandomGenerator type: Got {type(rng)}, expected numpy.random.Generator, or int or np.random.RandomState.")
+
+    # Now return the correct type
+    if rtype is int:
+        return seed
+    elif rtype is Generator:
+        return np.random.default_rng(seed)
+    elif rtype is RandomState:
+        return np.random.RandomState(seed)
+    else:
+        raise ValueError(f"Invalid RandomGenerator return type: Got {rtype}, expected numpy.random.Generator, or int or np.random.RandomState.")
+
 
 def _get_model_parameters(
     model_class,
@@ -98,14 +162,44 @@ def _get_model_parameters(
             'n_init' : model_kw.pop('n_init', 20),
             'tol' : model_kw.pop('tol', 1e-3),
         }
-        ft_kw.update(fit_predict_kw)
+        ft_kw.update(deepcopy(fit_predict_kw))
     elif model_class == GaussianMixture:
         mc_kw['k_arg_name'] = "n_components"
-        mc_kw.update(model_class_kw)
-    m_kw.update(model_kw)
-    ft_kw.update(fit_predict_kw)
-    mc_kw.update(model_class_kw)
+        mc_kw.update(deepcopy(model_class_kw))
+    m_kw.update(deepcopy(model_kw))
+    ft_kw.update(deepcopy(fit_predict_kw))
+    mc_kw.update(deepcopy(model_class_kw))
     return m_kw, ft_kw, mc_kw
+
+def _use_ts_metric_with_sklearn(model_kw: dict) -> bool:
+    """
+    Check if the model keyword arguments indicate that a time-series
+    metric is being used with a scikit-learn clustering model.
+
+    Parameters
+    ----------
+    model_kw : dict
+        Model keyword arguments.
+
+    Returns
+    -------
+    bool
+        True if a time-series metric is being used with a scikit-learn
+        clustering model, False otherwise.
+    """
+    ts_metric_with_sklearn_is_used = False
+    for key, value in model_kw.items():
+        # Check if value is a callable and then check if it is
+        # the time_series_metric_with_sklearn function
+        if (
+            callable(value)
+            and value.__name__ == "_ts_metric_with_sklearn"
+            and value.__module__ == "pycvi.dist"
+        ):
+            ts_metric_with_sklearn_is_used = True
+            break
+
+    return ts_metric_with_sklearn_is_used
 
 def default_ts_average_kwargs(
     user_kwargs: dict = {},
@@ -115,7 +209,7 @@ def default_ts_average_kwargs(
     functions
 
     Add the following pairs to the user provided kwargs (whose value)
-    will be overriden if a corresponding key-value pair is provided by
+    will be overridden if a corresponding key-value pair is provided by
     the user:
 
     ``{ "distance": "msm", "init_barycenter": "medoids", "method":
@@ -153,7 +247,7 @@ def default_ts_distance_kwargs(
     Complete provided kwargs with default ones for time-series distance metrics
 
     Adds a ``{"method" : "msm"}`` pair to the user provided
-    kwargs (whose value will be overriden if a corresponding key-value
+    kwargs (whose value will be overridden if a corresponding key-value
     pair is provided by the user).
 
     If a custom callable is given (using the ``"CALLABLE"`` key) or if

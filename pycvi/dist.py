@@ -6,14 +6,14 @@ Low-level distance functions for (non-) time-series data.
 import numpy as np
 from scipy.spatial.distance import cdist, pdist, squareform
 from aeon.distances import pairwise_distance
-from typing import List, Sequence, Union, Any, Dict, Tuple
+from typing import Callable, List, Sequence, Union, Any, Dict, Tuple
 from ._utils import _match_dims
 from .exceptions import ShapeError
 from .config import default_ts_distance_kwargs
 
 def reduce(
     dist: np.ndarray,
-    reduction: Union[str, callable] = None,
+    reduction: Union[str, Callable, None] = None,
 ) -> Union[float, np.ndarray]:
     """
     Applies a given operation on a distance matrix.
@@ -58,9 +58,10 @@ def f_pdist(
     """
     Pairwise distances within a group of elements.
 
-    The user can provide a custom callable together with its kwargs in
-    the ``dist_kwargs`` parameter. To provide a callable, use the key
-    ``"CALLABLE"``, otherwise the default distance function will be used,
+    The user can provide a custom callable together with its keyword
+    arguments in ``dist_kwargs``. To provide it, set the ``"CALLABLE"``
+    value to the callable itself; otherwise the default distance function is
+    used,
     which depends on the type of data (time series or static).
 
     In the case of static data
@@ -111,7 +112,8 @@ def f_pdist(
     cluster : np.ndarray, shape ``(N, d)`` or ``(N, w, d)`` if ``ts_dist=True``.
         A cluster of ``N`` datapoints.
     dist_kwargs : dict, optional
-        Additional kwargs for the distance function.
+        Additional keyword arguments for the distance function. The optional
+        ``"CALLABLE"`` entry must contain a callable, not its name.
 
     Returns
     -------
@@ -181,9 +183,10 @@ def f_cdist(
     """
     Distances between two (groups of) elements.
 
-    The user can provide a custom callable together with its kwargs in
-    the ``dist_kwargs`` parameter. To provide a callable, use the key
-    ``"CALLABLE"``, otherwise the default distance function will be used,
+    The user can provide a custom callable together with its keyword
+    arguments in ``dist_kwargs``. To provide it, set the ``"CALLABLE"``
+    value to the callable itself; otherwise the default distance function is
+    used,
     which depends on the type of data (time series or static).
 
     In the case of static data
@@ -236,7 +239,8 @@ def f_cdist(
     clusterB : np.ndarray
         A cluster of size `NB`.
     dist_kwargs : dict, optional
-        Additional kwargs for the distance function.
+        Additional keyword arguments for the distance function. The optional
+        ``"CALLABLE"`` entry must contain a callable, not its name.
 
     Returns
     -------
@@ -292,7 +296,10 @@ def f_cdist(
 
     return dist
 
-def time_series_metric_with_sklearn(X, dist_kwargs={}, d=1, T=None):
+def time_series_metric_with_sklearn(
+        d: int = 1,
+        dist_kwargs : dict = {},
+    ) -> Callable:
     """
     Allow to use time-series metrics with (some) sklearn models.
 
@@ -305,12 +312,12 @@ def time_series_metric_with_sklearn(X, dist_kwargs={}, d=1, T=None):
     allows data of shape ``(N, d)`` (or ``(N, d*T)``) while time-series
     distances in `aeon` require data of shape ``(N, T, d)``.
 
-    Thus, this present function reshapes the data accordingling on the
+    Thus, this present function reshapes the data accordingly on the
     fly such that one can use time series distances with (some) sklearn
     models.
 
     To be able to do the reshaping, it is important to correctly provide
-    the original ``N`` and ``d`` values, as if the following happened:
+    the original ``d`` and ``T`` values, as if the following happened:
 
     1. The data ``X`` was originally of shape ``(N, T, d)`` (Starting
        point)
@@ -332,14 +339,11 @@ def time_series_metric_with_sklearn(X, dist_kwargs={}, d=1, T=None):
 
     Parameters
     ----------
-    X : np.ndarray, shape ``(N, T*d)``
-        The data to be clustered, reshaped to match sklearn requirements.
-    dist_kwargs : dict, optional
-        Additional kwargs for the distance function.
     d : int, optional
         The number of variables in the time series, by default 1.
-    T : int, optional
-        The number of time steps in the time series, by default None.
+    dist_kwargs : dict, optional
+        Additional keyword arguments for the distance function, by default
+        ``{}``.
 
     Returns
     -------
@@ -347,19 +351,48 @@ def time_series_metric_with_sklearn(X, dist_kwargs={}, d=1, T=None):
         A callable that can be used as a metric in sklearn models.
 
     """
-    dims = X.shape
-    N = len(X)
-    if T is None:
-        T = dims[-1]
-    # Go from (N, T*d) to (N, T, d)
-    # assuming we had either (N, T*1) or (N, T, d) to begin with
-    shape = (N, T, d)
 
-    def _aux(X):
-        X_dis = np.reshape(X, shape)
-        squared_dist = f_pdist(X_dis, dist_kwargs=dist_kwargs)
+    def _ts_metric_with_sklearn(X, Y=None, **kwargs):
 
-        # sklearn expects a square matrix, but f_pdist returns a condensed matrix, so we need to convert it back to square form
-        return squareform(squared_dist)
+        # Update dist_kwargs with additional kwargs (some clustering method add
+        # kwargs inside the clustering method)
+        d_kwargs = dist_kwargs | kwargs
 
-    return _aux
+        X = np.asarray(X)
+
+        # Infer the actual number of time steps from the row length rather
+        # than trusting `T`: sliding windows near the edges of a time series
+        # are shorter than the nominal window length (see
+        # `pycvi.cluster.sliding_window`), so rows may not all have length
+        # `T*d`.
+        row_size = X.shape[-1]
+        T_actual = row_size // d
+
+        # Some sklearn estimators (e.g. AgglomerativeClustering) call this
+        # metric once with the whole (N, T*d) data matrix, while others
+        # (e.g. OPTICS, HDBSCAN, via `pairwise_distances`) call it once per
+        # pair of samples with a single flattened (T*d,) row. Handle both.
+        # This added if-code block treats the case HDBSCAN, OPTICS, etc. where
+        # X is a single sample (1D array) and Y is a single sample (1D array).
+        if X.ndim == 1:
+            X_dis = np.reshape(X, (1, T_actual, d))
+            Y_dis = np.reshape(np.asarray(Y), (1, T_actual, d))
+            return f_cdist(X_dis, Y_dis, dist_kwargs=d_kwargs)[0, 0]
+
+        # Go from (N, T*d) to (N, T, d)
+        # assuming we had either (N, T*1) or (N, T, d) to begin with
+        X_dis = np.reshape(X, (len(X), T_actual, d))
+
+        if Y is not None:
+            Y_dis = np.reshape(np.asarray(Y), (len(Y), T_actual, d))
+
+            return f_cdist(X_dis, Y_dis, dist_kwargs=d_kwargs)
+        else:
+            squared_dist = f_pdist(X_dis, dist_kwargs=d_kwargs)
+
+            # sklearn expects a square matrix, but f_pdist returns a condensed matrix, so we need to convert it back to square form
+            return squareform(squared_dist)
+
+    return _ts_metric_with_sklearn
+
+

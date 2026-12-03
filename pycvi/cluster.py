@@ -13,14 +13,17 @@ The main functions of this module are:
 
 """
 import numpy as np
+from numpy.random import Generator, RandomState
 from sklearn.preprocessing import StandardScaler
 from aeon.clustering.averaging import elastic_barycenter_average
-from typing import List, Sequence, Union, Any, Dict, Tuple
+from typing import Callable, List, Sequence, Union, Dict, Optional
 import time
 from .config import (
-    set_data_shape, _get_model_parameters, default_ts_average_kwargs
+    set_data_shape, _get_model_parameters, default_ts_average_kwargs,
+    set_random_state, _use_ts_metric_with_sklearn
 )
 from .exceptions import ShapeError, EmptyClusterError
+from ._utils import _check_model_ids
 
 
 def compute_center(
@@ -31,19 +34,17 @@ def compute_center(
     """
     Compute the center of a cluster.
 
-    In the case of static data
-    ---------------------------
+    **In the case of static data**
 
     For non time-series data, this is simply the average of all
     datapoints in the given cluster using the usual mean function, and
     more precisely, calling `numpy.mean
     <https://numpy.org/doc/stable/reference/generated/numpy.mean.html>`_.
 
-    In the case of time series data
-    --------------------------------
+    **In the case of time series data**
 
     For time-series data the cluster center is by default defined as the
-    MBA (MSM DTW barycentric average [DBA]_) as defined by Holder et al. [MBA]_.
+    MBA (MSM DTW barycentric average) as defined by Holder et al. [MBA]_.
     In this case, additional parameters can be passed in
     ``avg_kwargs``, as described in
     `aeon.clustering.averaging.elastic_barycenter_average
@@ -62,10 +63,6 @@ def compute_center(
     See :func:`pycvi.config.default_ts_average_kwargs` for
     more information about default averaging kwargs used in PyCVI.
 
-    .. [DBA] F. Petitjean, A. Ketterlin, and P. Gan carski, “A global
-       averaging method for dynamic time warping, with applications to
-       clustering,” *Pattern Recognition*, vol. 44, pp. 678–693, Mar.
-       2011.
     .. [MBA] Christopher Holder, David Guijo-Rubio, and Anthony Bagnall.
        Barycentre averaging for the move-split-merge time series
        distance measure. 15th International Joint Conference on
@@ -83,7 +80,7 @@ def compute_center(
     avg_kwargs : dict, optional
         Keyword arguments for the average function. See
         :func:`pycvi.cluster.compute_center` and
-        func:`pycvi.cluster.compute_centers` for more information.
+        :func:`pycvi.cluster.compute_centers` for more information.
 
     Returns
     -------
@@ -150,19 +147,19 @@ def compute_centers(
     """
     Compute the centers of all clusters.
 
-    In the case of static data
-    ---------------------------
+    **In the case of static data**
 
     For non time-series data, this is simply the average of all
     datapoints in the given cluster using the usual mean function, and
     more precisely, calling `numpy.mean
     <https://numpy.org/doc/stable/reference/generated/numpy.mean.html>`_.
 
-    In the case of time series data
-    --------------------------------
+    **In the case of time series data**
 
-    For time-series data the cluster center is by default defined as the
-    DBA (DTW barycentric average) as defined by Petitjean et al [DBA]_.
+    For time-series data the cluster center is by default defined as an
+    elastic barycenter average. With the default MSM distance, this is
+    the MBA (MSM DTW barycentric average) described by Holder et al.
+    [MBA]_.
     In this case, additional parameters can be passed in
     ``avg_kwargs``, as described in
     `aeon.clustering.averaging.elastic_barycenter_average
@@ -180,11 +177,11 @@ def compute_centers(
     See :func:`pycvi.config.default_ts_average_kwargs` for
     more information about default averaging kwargs used in PyCVI.
 
-    .. [DBA] F. Petitjean, A. Ketterlin, and P. Gan carski, “A global
-       averaging method for dynamic time warping, with applications to
-       clustering,” *Pattern Recognition*, vol. 44, pp. 678–693, Mar.
-       2011.
-
+    .. [MBA] Christopher Holder, David Guijo-Rubio, and Anthony Bagnall.
+       Barycentre averaging for the move-split-merge time series
+       distance measure. 15th International Joint Conference on
+       Knowledge Discovery, Knowledge Engineering and Knowledge
+       Management (2023)
     Parameters
     ----------
     X : np.ndarray, shape ``(N, d*w_t)`` or ``(N, w_t, d)``
@@ -197,12 +194,13 @@ def compute_centers(
     avg_kwargs : dict, optional
         Keyword arguments for the average function. See
         :func:`pycvi.cluster.compute_center` and
-        func:`pycvi.cluster.compute_centers` for more information.
+        :func:`pycvi.cluster.compute_centers` for more information.
 
     Returns
     -------
     List[np.ndarray]
-        A list of cluster centers. For each center:
+        A list of cluster centers. If ``clusters`` is empty, the whole
+        dataset is treated as one cluster. For each center:
 
         - If ``keepdims=True`` then the shape is ``(1, d*w_t)`` or ``(1,
           w_t, d)`` if ``ts_dist=True``.
@@ -221,23 +219,21 @@ def compute_centers(
 
 
 def generate_uniform(
-        data: np.ndarray,
-        zero_type: str = "bounds",
-        N_zero: int = 10,
-        rng=np.random.default_rng(611),
+    data: np.ndarray,
+    zero_type: str = "bounds",
+    N_zero: int = 10,
+    rng: Union[Generator, int, RandomState] = np.random.default_rng(611),
 ) -> List[np.ndarray]:
     """
     Generate ``N_zero`` samples from a uniform distribution based on ``data``.
 
-    ``data`` and each element of the returned ``l_data0`` have the same
-    shape, which depends on how ``data`` was prepared by
-    :func:`prepare_data`: ``(N, T, d)`` if ``ts_dist=True`` was used,
-    ``(N, T * d)`` otherwise.
+    ``data`` and each element of the returned list have the same shape
+    (``(N, T, d)`` or ``(N, T * d)``).
 
     Parameters
     ----------
     data : np.ndarray
-        The original dataset.
+        The original dataset, with shape ``(N, T, d)`` or ``(N, T*d)``.
     zero_type : str, optional
         Determines how to parametrize the uniform distribution to sample
         from in the case :math:`k = 0`, by default ``"bounds"``.
@@ -254,10 +250,10 @@ def generate_uniform(
           it has the same variance and mean as the original data.
 
     N_zero : int, optional
-        Number of uniform distributions sampled, by default 10.
-    rng : A numpy Random Generator, optional
-        The numpy random generator used to sample from the uniform
-        distribution, by default ``np.random.default_rng(611)``.
+        Number of uniform distributions sampled, by default 10
+    rng : Union[Generator, int, RandomState], optional
+        The numpy random generator to use to sample from the uniform
+        distribution, by default ``np.random.default_rng(611)``
 
     Returns
     -------
@@ -348,14 +344,14 @@ def generate_uniform(
 
 
 def prepare_data(
-        X: np.ndarray,
-        ts_dist: bool = False,
-        window: dict = None,
-        transformer: callable = None,
-        scaler=StandardScaler(),
-) -> Union[List[np.ndarray], np.ndarray]:
+    X: np.ndarray,
+    ts_dist: bool = False,
+    window: Optional[dict] = None,
+    transformer: Optional[Callable] = None,
+    scaler = StandardScaler(),
+) -> List[np.ndarray]:
     """
-    Data to be used for computing clusters and CVIs
+    Prepare data for computing clusters and CVIs.
 
     Scaler has to be fit beforehand on the original data (even for the
     case :math:`k=0`).
@@ -366,9 +362,9 @@ def prepare_data(
       ``ts_dist=True``
     - a list of :math:`T` ``(N, w_t*d)`` arrays if sliding window was
       used but ``ts_dist=False``
-    - a list of :math:`1` ``(N, T, d)`` array  if ``ts_dist=True`` but
+    - a list of one ``(N, T, d)`` array if ``ts_dist=True`` but
       sliding window was not used
-    - a list of :math:`1` ``(N, T*d)`` array if ``ts_dist=False`` and
+    - a list of one ``(N, T*d)`` array if ``ts_dist=False`` and
       sliding window was not used
 
     This function is notably called in
@@ -390,7 +386,7 @@ def prepare_data(
         :func:`pycvi.cluster.sliding_window`.
     transformer : callable, optional
         A potential additional preprocessing step, by default ``None``. If
-        ``None``, no transformation is applied on the data
+        ``None``, no transformation is applied to the data.
     scaler : A sklearn-like scaler model, optional
         A data scaler, by default `StandardScaler()
         <https://scikit-learn.org/stable/modules/generated/sklearn.preprocessing.StandardScaler.html>`_.
@@ -401,8 +397,10 @@ def prepare_data(
 
     Returns
     -------
-    Union[List[np.ndarray], np.ndarray]
-        The processed data, ready to being clustered.
+    List[np.ndarray]
+        The processed data, ready to be clustered. The list contains one
+        array when no sliding window is used and one array per window
+        otherwise.
     """
 
     (N, T, d) = X.shape
@@ -465,8 +463,8 @@ def sliding_window(T: int, w: int) -> dict:
 
     Which means that the padding is as follows:
 
-    - beginning: `(w-1)//2
-    - end: `w//2`
+    - beginning: ``(w-1)//2``
+    - end: ``w//2``
 
     And that the original indices are as follows:
 
@@ -491,19 +489,19 @@ def sliding_window(T: int, w: int) -> dict:
       both formulas apply
 
     Consider an extracted time window of length `w_real` (with
-    :math:`w\_real \\leq w`, if the window was extracted at the
+    :math:`w_{real} \\leq w`, if the window was extracted at the
     beginning or the end of the array). The midpoint of the extracted
     window (i.e. the index in that window that corresponds to the
     datapoint around which the time window was extracted in the original
     array) is:
 
     - :math:`0` at :math:`t=0`, then :math:`t`, until :math:`t =
-      pad\_left`, i.e. :math:`t = (w-1)//2`
+      pad\\_left`, i.e. :math:`t = (w-1)//2`
     - For all datapoints between, :math:`[(w-1)//2, ..., (T-1 - w//2)]`,
       the midpoint is :math:`(w-1)//2` (so it is the same as the base
       case)
-    - :math:`w\_real-1` at :math:`t=T-1`, then :math:`w\_real - (T-t)`,
-      from :math:`t=T-1-pad\_right`, i.e. from :math:`t = (T-1 - w//2)`
+    - :math:`w_{real}-1` at :math:`t=T-1`, then :math:`w_{real} - (T-t)`,
+      from :math:`t=T-1-pad_{right}`, i.e. from :math:`t = (T-1 - w//2)`
     - Note that for :math:`t = (w-1)//2` or :math:`t = (T-1 - w//2)`,
       both formulas apply.
 
@@ -531,7 +529,8 @@ def sliding_window(T: int, w: int) -> dict:
     Returns
     -------
     dict
-        The information related to the sliding windows of length :math:`w` extracted from time-series of length :math:`T`.
+        Information about windows of length :math:`w` extracted from a
+        time series of length :math:`T`.
     """
     # Boundaries between regular cases and extreme ones
     ind_start = (w - 1) // 2
@@ -583,7 +582,7 @@ def get_clustering(y: np.ndarray) -> List[List[int]]:
     Get a list of clusters with indices based on labels.
 
     The labels can either be the true labels when loading the data, or
-    the output of a sklearn-like ```fit_predict``` or ```predict```
+    the output of a sklearn-like ``fit_predict`` or ``predict``
     method.
 
     Parameters
@@ -594,8 +593,8 @@ def get_clustering(y: np.ndarray) -> List[List[int]]:
     Returns
     -------
     List[List[int]]
-        ```clusters```: a list of datapoint indices for each cluster.
-        ```clusters[i]```: contains the indices of the datapoints that
+        ``clusters``: a list of datapoint indices for each cluster.
+        ``clusters[i]``: contains the indices of the datapoints that
         belong to the ith cluster.
 
     Raises
@@ -618,9 +617,9 @@ def get_clustering(y: np.ndarray) -> List[List[int]]:
 
 
 def _generate_clustering(
-        model_class,
-        model_kw: Dict = {},
-        fit_predict_kw: Dict = {},
+    model_class: Callable,
+    model_kw : Dict = {},
+    fit_predict_kw : Dict = {},
 ) -> List[List[int]]:
     """
     Generate a clustering instance with the given model/fit parameters
@@ -656,36 +655,43 @@ def _generate_clustering(
 
 
 def generate_all_clusterings(
-        data: np.ndarray,
-        model_class,
-        n_clusters_range: Sequence = None,
-        ts_dist: bool = True,
-        time_window: int = None,
-        transformer: callable = None,
-        scaler=StandardScaler(),
-        model_kw: dict = {},
-        fit_predict_kw: dict = {},
-        model_class_kw: dict = {},
-        return_list: bool = False,
-        verbose: int = 0,
-) -> Union[List[Dict[int, List[List[int]]]], Dict[int, List[List[int]]]]:
+    data: np.ndarray,
+    model_class: Union[Callable, Dict[str, Callable]],
+    n_clusters_range: Optional[Sequence] = None,
+    ts_dist: bool = True,
+    time_window: Optional[int] = None,
+    transformer: Optional[Callable] = None,
+    scaler = StandardScaler(),
+    model_kw: dict = {},
+    fit_predict_kw: dict = {},
+    model_class_kw: dict = {},
+    return_list: bool = False,
+    verbose: int = 0,
+) -> Union[
+    List[Dict[Union[int, str], Optional[List[List[int]]]]],
+    Dict[Union[int, str], Optional[List[List[int]]]]
+]:
     """
     Generate all clusterings for the given data and clustering model.
 
-    If time_window is None: ```clusterings_t_k[k][i]``` is a list of datapoint
-    indices contained in cluster :math:`i` for the clustering that
-    assumes :math:`k` clusters.
+    If ``time_window`` is None: ``clusterings_t_k[k][i]`` is a list of
+    datapoint indices contained in cluster :math:`i` for the clustering
+    that assumes :math:`k` clusters.
 
     If time_window is not None (concerns only time series with sliding
-    window): ```clusterings_t_k[t_w][k][i]``` is a list of datapoint
+    window): ``clusterings_t_k[t_w][k][i]`` is a list of datapoint
     indices contained in cluster :math:`i` for the clustering that
     assumes :math:`k` clusters for the extracted time window
-    :math:`t\_w`.
+    :math:`t_w`.
 
-    If some clusterings couldn't be defined because the clustering
-    algorithm didn't converged
+    If some clusterings could not be defined because the clustering
+    algorithm did not converge
     (:class:`pycvi.exceptions.EmptyClusterError`) then
-    ```clusterings_t_k[t_w][n_clusters] = None```.
+    ``clusterings_t_k[t_w][n_clusters] = None``.
+
+    If the provided ``n_clusters_range`` goes beyond the number of
+    datapoints, then ``clusterings_t_k[t_w][n_clusters] = None`` for
+    ``n_clusters > N`` where ``N`` is the number of datapoints.
 
     For more information about the preprocessing steps done on the data
     before the clustering operation, see
@@ -702,23 +708,40 @@ def generate_all_clusterings(
         - `(N, d)` -> `(N, 1, d)`
         - `(N, T, d)` -> `(N, T, d)`
 
-    model_class : A sklearn-like clustering class
-        A class implementing a clustering algorithm.
+    model_class : Union[Callable, Dict[str, Callable]]
+        A sklearn-like clustering class (or a dictionary of classes if
+        the main clustering parameter is not the number of clusters. In
+        that case, keys must match keys in ``model_kw`` and
+        ``fit_predict_kw``).
     n_clusters_range : Sequence, optional
         Assumptions on the number of clusters to try out, by default
         None. If None, `n_clusters_range=range(N+1)`.
     ts_dist : bool, optional
-        Determines if a proper time series distance should be used
-        (concerns only time series data), by default ``True``.
+        Determines if the data should be shaped for time-series
+        clustering methods and distances. This parameter is only used if
+        the original data has a time dimension, i.e. is a 3D array. By
+        default ``True``.
+
+        Note: In the case of time-series data, it is at the moment not
+        possible to use in the same call of ``generate_all_clusterings``
+        static clustering sklearn-like methods using euclidean distance
+        *and* static clustering sklearn-like methods using
+        :func:`pycvi.dist.time_series_metric_with_sklearn` because of
+        incompatibility issues in data shape requirements. You can
+        however run the function twice, once for each type case, specify
+        once `ts_dist = True` and once ``ts_dist = False`` and then
+        merge the results. It is however possible to use static
+        sklearn-like methods that accept a metric argument with
+        time-series clustering methods in one call of
+        ``generate_all_clusterings``.
     time_window : int, optional
         Length of the sliding window (concerns only time-series data),
         by default None. If None, no sliding window is used, and the
-        time series is considered as a whole. If None, the output is of
-        type Dict[int, List[List[int]]], if not None, the output is of
-        List[Dict[int, List[List[int]]]].
+        time series is considered as a whole. The output is a dictionary
+        unless a sliding window is used or ``return_list=True``.
     transformer : callable, optional
         A potential additional preprocessing step, by default None. If
-        None, no transformation is applied on the data
+        None, no transformation is applied to the data.
     scaler : A sklearn-like scaler model, optional
         A data scaler, by default `StandardScaler()
         <https://scikit-learn.org/stable/modules/generated/sklearn.preprocessing.StandardScaler.html>`_
@@ -728,19 +751,27 @@ def generate_all_clusterings(
         data.
     model_kw : dict, optional
         Specific kwargs to give to `model_class` init method, by default
-        {}.
+        {}. Alternatively, it can a dictionary of of kwargs dictionaries
+        if the main clustering parameter is not the number of clusters.
+        In that case, keys must match keys in ``model_class`` and
+        ``fit_predict_kw``)
     fit_predict_kw : dict, optional
         Specific kwargs to give to the `fit_predict` method of the
-        `model_class` clustering model, by default {}.
+        `model_class` clustering model, by default {}. Alternatively, it
+        can a dictionary of of kwargs dictionaries if the main
+        clustering parameter is not the number of clusters. In that
+        case, keys must match keys in ``model_class`` and ``model_kw``)
     model_class_kw : dict, optional
         Dictionary that contains the argument names of the number of
         clusters and the data to give to the clustering model, by
         default {}, which then updated as follows: `{"k_arg_name" :
         "n_clusters", "X_arg_name" : "X" }` to follow sklearn
-        conventions.
+        conventions. This argument is only compatible with sklearn-like
+        clustering models taking the number of cluster as the main
+        parameter.
     return_list: bool, optional
-        Determines whether the output should be forced to be a
-        List[Dict], even when no sliding window is used by default False.
+        Determines whether the output should be forced to be a list,
+        even when no sliding window is used, by default False.
     verbose : int, optional
         Controls the verbosity of the function, by default 0, which
         means that the function will be quiet. Max level of verbosity:
@@ -748,9 +779,26 @@ def generate_all_clusterings(
 
     Returns
     -------
-    Union[List[Dict[int, List[List[int]]]], Dict[int, List[List[int]]]]
+    Union[List[Dict[Union[int, str], Optional[List[List[int]]]]],
+    Dict[Union[int, str], Optional[List[List[int]]]]]
         All clusterings for the given range on the number of clusters
         and for the potential sliding windows if applicable.
+
+        The type is:
+
+        - ``Dict[Union[int, str], Optional[List[List[int]]]]``: if no
+          sliding window was used and ``return_list=False``.
+        - ``List[Dict[Union[int, str], Optional[List[List[int]]]]]``: if
+          a sliding window was used or if ``return_list=True``. The list
+          contains one dictionary per sliding window.
+
+        The keys of the dictionaries are of type ``int`` if :math:`k`
+        was the main clustering parameter, and of type ``str``
+        otherwise.
+
+        The values of the dictionaries are either a list of clusters
+        (each cluster is a list of datapoint indices) or ``None`` if the
+        clustering algorithm did not converge for that number of clusters.
     """
     # --------------------------------------------------------------
     # --------------------- Preliminary ----------------------------
@@ -761,8 +809,15 @@ def generate_all_clusterings(
     if scaler is not None:
         scaler.fit(data_copy.reshape(N * T, d))
 
-    if n_clusters_range is None:
-        n_clusters_range = range(N + 1)
+    # If n_clusters_range is provided, use a dummy value for model_ids
+    if n_clusters_range is not None:
+        model_ids = []
+    # If n_clusters_range not provided, use a dummy value for n_clusters_range
+    else:
+        model_ids = _check_model_ids(
+            model_class, model_kw, fit_predict_kw
+        )
+        n_clusters_range = []
 
     # Should the output be a List[Dict] or a Dict?
     if time_window is not None:
@@ -795,25 +850,43 @@ def generate_all_clusterings(
         # X_clus of shape (N, w_t*d) or (N, w_t, d)
         X_clus = data_clus[t_w]
 
-        # Get clustering model parameters required by the
-        # clustering model
-        model_kw, fit_predict_kw, model_class_kw = _get_model_parameters(
-            model_class,
-            model_kw=model_kw,
-            fit_predict_kw=fit_predict_kw,
-            model_class_kw=model_class_kw,
-        )
-        # Update fit_predict_kw with the data
+        # X_clus of shape (N, w_t*d) or (N, d, T) for aeon compatibility
         if len(X_clus.shape) == 3:
-            fit_predict_kw[model_class_kw["X_arg_name"]] = np.swapaxes(X_clus, 1, 2)
-        else:
-            fit_predict_kw[model_class_kw["X_arg_name"]] = X_clus
+            X_clus = np.swapaxes(X_clus, 1, 2)
 
+
+        # -------------------------------------------------------------
+        #              Case where k is the main parameter
+        # -------------------------------------------------------------
         for n_clusters in n_clusters_range:
+
+            # Get clustering model parameters required by the
+            # clustering model
+            model_kw, fit_predict_kw, model_class_kw = _get_model_parameters(
+                model_class,
+                model_kw = model_kw,
+                fit_predict_kw = fit_predict_kw,
+                model_class_kw = model_class_kw,
+            )
+            # Update fit_predict_kw with the data
+            # and reshape for ts_metric_with_sklearn compatibility
+            ts_metric_with_sklearn_used = _use_ts_metric_with_sklearn(model_kw)
+            if ts_metric_with_sklearn_used:
+                fit_predict_kw[model_class_kw["X_arg_name"]] = X_clus.reshape(N, -1)
+            else:
+                fit_predict_kw[model_class_kw["X_arg_name"]] = X_clus
 
             # All datapoints in the same cluster. Go to next iteration
             if n_clusters <= 1:
                 clusterings_t_k[t_w][n_clusters] = [[i for i in range(N)]]
+            # More clusters than datapoints.
+            elif n_clusters > N:
+                clusterings_t_k[t_w][n_clusters] = None
+                if verbose >= 1:
+                    msg = (
+                        f"Ignored k value {n_clusters}, because it is greater than the number of datapoints: {N}."
+                    )
+                    print(msg, flush=True)
             # General case
             else:
 
@@ -823,7 +896,6 @@ def generate_all_clusterings(
                 # ---------- Fit & predict using clustering model-------
                 t_start = time.time()
 
-                # print('Code executed in %.2f s' %(t_end - t_start))
                 try:
                     clusters = _generate_clustering(
                         model_class,
@@ -834,6 +906,15 @@ def generate_all_clusterings(
                     if verbose >= 1:
                         print(str(e))
                     clusters = None
+
+                if len(clusters) != n_clusters:
+                    if verbose >= 1:
+                        msg = (
+                            f"Clustering with {n_clusters} clusters generated only {len(clusters)} clusters."
+                        )
+                        print(msg, flush=True)
+                    clusters = None
+
                 t_end = time.time()
                 if verbose >= 2:
                     dt = t_end - t_start
@@ -843,6 +924,43 @@ def generate_all_clusterings(
                     print(msg, flush=True)
 
                 clusterings_t_k[t_w][n_clusters] = clusters
+
+        # -------------------------------------------------------------
+        #           Case where k is not the main parameter
+        # -------------------------------------------------------------
+        for model_id in model_ids:
+
+            # Update fit_predict_kw with the data
+            # and reshape for ts_metric_with_sklearn compatibility
+            ts_metric_with_sklearn_used = _use_ts_metric_with_sklearn(model_kw[model_id])
+            if ts_metric_with_sklearn_used:
+                fit_predict_kw[model_id]["X"] = X_clus.reshape(N, -1)
+            else:
+                fit_predict_kw[model_id]["X"] = X_clus
+
+            # ---------- Fit & predict using clustering model-------
+            t_start = time.time()
+
+            try :
+                clusters = _generate_clustering(
+                    model_class[model_id],
+                    model_kw = model_kw[model_id],
+                    fit_predict_kw = fit_predict_kw[model_id],
+                )
+            except EmptyClusterError as e:
+                if verbose >= 1:
+                    print(str(e))
+                clusters = None
+            t_end = time.time()
+            if verbose >= 2:
+                dt = t_end - t_start
+                msg = (
+                    f"Clustering with {model_id} generated in:"+ f" {dt:.2f}s."
+                )
+                print(msg, flush=True)
+
+            clusterings_t_k[t_w][model_id] = clusters
+
     # If no sliding window was used, return a Dict, else a List[Dict]
     if return_list:
         return clusterings_t_k

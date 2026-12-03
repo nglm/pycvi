@@ -11,9 +11,9 @@ Low and high level functions to compute CVI values.
 """
 
 import numpy as np
-from scipy.spatial.distance import cdist
+from numpy.random import Generator, RandomState
 from sklearn.preprocessing import StandardScaler
-from typing import List, Sequence, Union, Any, Dict, Tuple
+from typing import Callable, List, Union, Any, Dict, Optional
 
 from.dist import f_cdist, f_pdist, reduce
 from .config import set_data_shape
@@ -69,7 +69,7 @@ def f_inertia(
     avg_kwargs : dict, optional
         Keyword arguments for the average function. See
         :func:`pycvi.cluster.compute_center` and
-        func:`pycvi.cluster.compute_centers` for more information.
+        :func:`pycvi.cluster.compute_centers` for more information.
 
     Returns
     -------
@@ -106,18 +106,18 @@ def f_diameter(
         return 0.
     else:
         pdist = f_pdist(cluster, dist_kwargs=dist_kwargs)
-        return np.amax(pdist)
+        return float(np.amax(pdist))
 
 def _compute_subscores(
     score_type: str,
     X : np.ndarray,
     clusters: List[List[int]],
     main_score: str,
-    f_score,
+    f_score: Callable,
     dist_kwargs : dict = {},
     score_kwargs : dict = {},
-    reduction: str = None,
-) -> Union[float, List[float]]:
+    reduction: Union[str, Callable, None] = None,
+) -> Union[float, List[float], np.ndarray]:
     """
     Compute the main score of a clustering and its associated subscores.
 
@@ -136,13 +136,14 @@ def _compute_subscores(
     dist_kwargs : dict, optional
         Keyword arguments for distance computations.
     score_kwargs : dict, optional
-        Keyword arguments specific to the score function.
-    reduction : str, optional
+        Keyword arguments specific to the score function. They are forwarded
+        to the cluster-level score callable.
+    reduction : str or callable, optional
         Reduction applied to cluster-level values.
 
     Returns
     -------
-    Union[float, List[float]]
+    Union[float, List[float], np.ndarray]
         Score of the given clustering.
     """
     N = len(X)
@@ -185,19 +186,19 @@ def _compute_subscores(
     return score
 
 def _compute_score(
-    score_type: Union[str, callable],
-    X: np.ndarray = None,
-    clusters: List[List[int]] = None,
+    score_type: Union[str, Callable],
+    X: Optional[np.ndarray] = None,
+    clusters: Optional[List[List[int]]] = None,
     dist_kwargs: dict = {},
     avg_kwargs: dict = {},
     score_kwargs: dict = {},
-) -> float :
+) -> Any:
     """
     Compute the score of a given clustering.
 
     Parameters
     ----------
-    score_type : Union[str, callable]
+    score_type : Union[str, Callable]
         Type of score or callable score function.
     X : np.ndarray, shape (N, d*w) or (N, w_t, d), optional
         Dataset.
@@ -210,8 +211,10 @@ def _compute_score(
 
     Returns
     -------
-    float
-        Score of the given clustering.
+    Any
+        Score of the given clustering, usually a float. ``list_*`` score
+        types return a list of per-cluster scores; callable score
+        functions may return another type.
 
     Raises
     ------
@@ -256,25 +259,32 @@ def _compute_score(
 def compute_all_scores(
     cvi,
     data: np.ndarray,
-    clusterings: List[Dict[int, List[List[int]]]],
-    transformer: callable = None,
+    clusterings: Union[
+        Dict[Union[int, str], Optional[List[List[int]]]],
+        List[Dict[Union[int, str], Optional[List[List[int]]]]]
+    ],
+    transformer: Optional[Callable] = None,
     scaler = StandardScaler(),
     ts_dist: bool = True,
-    time_window: int = None,
+    time_window: Optional[int] = None,
     N_zero: int = 10,
     zero_type: str = "bounds",
-    rng = np.random.default_rng(611),
+    rng: Union[int, RandomState, Generator] = np.random.default_rng(611),
     cvi_kwargs: dict = {},
     return_list: bool = False,
-) -> Union[List[List[Dict[int, float]]], List[Dict[int, float]], Dict[int, float]]:
+) -> Union[
+    List[List[Dict[Union[int, str], Optional[float]]]],
+    List[Dict[Union[int, str], Optional[float]]],
+    Dict[Union[int, str], Optional[float]]
+]:
     """
     Computes all CVI values for the given clusterings.
 
-    If some scores couldn't be computed because of the condition on
-    :math:`k` (:class:`pycvi.exceptions.InvalidKError`) or because the
-    clustering algorithm used previously didn't converged
+    If some scores could not be computed, for example because of the
+    condition on :math:`k` (:class:`pycvi.exceptions.InvalidKError`) or
+    because the clustering algorithm used previously did not converge
     (:class:`pycvi.exceptions.EmptyClusterError`) then
-    ```scores[t_w][n_clusters] = None```.
+    ``scores[t_w][k] = None``.
 
     Parameters
     ----------
@@ -287,16 +297,27 @@ def compute_all_scores(
         - ``(N,)`` -> ``(N, 1, 1)``
         - ``(N, d)`` -> ``(N, 1, d)``
         - ``(N, T, d)`` -> ``(N, T, d)``
-    clusterings : List[Dict[int, List[List[int]]]]
-        All clusterings for the given range on the number of clusters
-        and for the potential sliding windows if applicable.
+    clusterings : Dict[any, Optional[List[List[int]]]] or list[dict]
+        All clusterings for the given range of numbers of clusters.
+        A list of dictionaries can be provided for potential sliding
+        windows; a dictionary is used when no sliding window is needed.
 
-        ```clusterings_t_k[t_w][k][i]``` is a list of datapoint indices
+        ``clusterings_t_k[t_w][k][i]`` is a list of datapoint indices
         contained in cluster :math:`i` for the clustering that assumes
-        :math:`k` clusters for the extracted time window :math:`t\_w`.
+        :math:`k` clusters for the extracted time window :math:`t_w`.
+        Alternatively, the key ``k`` can actually represent anything to
+        distinguish different clusterings of the same dataset, typically
+        if the clustering method(s) used don't use :math:`k` as the main
+        parameter.
+
+        ``clusterings_t_k[t_w][k]`` can be `None` if the clustering
+        algorithm didn't converge for the given number of clusters
+        :math:`k` and time window :math:`t_w` and a
+        :class:`pycvi.exceptions.EmptyClusterError` error was raised.
+
     transformer : callable, optional
         A potential additional preprocessing step, by default None. If
-        None, no transformation is applied on the data
+        None, no transformation is applied to the data.
     scaler : A sklearn-like scaler model, optional
         A data scaler, by default
         `StandardScaler() <https://scikit-learn.org/stable/modules/generated/sklearn.preprocessing.StandardScaler.html>`_
@@ -305,7 +326,7 @@ def compute_all_scores(
         samples of a given feature are aggregated before fitting the
         scaler. If None, no scaling is applied on the data.
     ts_dist : bool, optional
-        Determines if ts_dist should be used as the distance measure
+        Determines whether ``ts_dist`` should be used as the distance measure
         (concerns only time series data), by default True.
     time_window : int, optional
         Length of the sliding window (concerns only time-series data),
@@ -322,42 +343,77 @@ def compute_all_scores(
           has the same variance and mean as the original data.
         - `"bounds"`: the uniform distribution is defined such that it
           has the same bounds as the original data.
-    rng : A numpy Random Generator, optional
-        The numpy random generator to use to sample from the uniform
-        distribution, by default np.random.default_rng(611)
+    rng : Union[numpy.random.Generator, int], optional
+        The numpy random generator (or seed) to use when sampling from
+        random distributions, by default ``np.random.default_rng(611)``
     cvi_kwargs : dict, optional
-        Specific kwargs to give to the CVI, by default {}
+        Specific keyword arguments to give to the CVI call function, by
+        default ``{}``.
+        This can typically include `dist_kwargs` and `avg_kwargs` but
+        also kwargs that are specific to some CVIs.
     return_list: bool, optional
-        Determines whether the output should be forced to be a
-        List[Dict], even when no sliding window is used by default False.
+        Determines whether the output should be forced to be a list,
+        even when no sliding window is used, by default False.
 
     Returns
     -------
-    Union[List[List[Dict[int, float]]], List[Dict[int, float]],
-    Dict[int, float]]
+    Union[List[List[Dict[Union[int, str], Optional[float]]]],
+    List[Dict[Union[int, str], Optional[float]]],
+    Dict[Union[int, str], Optional[float]]]
         The computed CVI values for each of the clustering given as
         input.
 
         The type is:
 
-        - `Dict[int, float]]`: only if a CVI class was used (not a
-          CVIAggregator and if no time window was used)
-        - `List[List[Dict[int, float]]]`: only if both a CVIAggregator
-          was used and a time window
-        - `List[Dict[int, float]]`: otherwise, that is to say, if a
-          CVIAggregator was used without time window, or if a CVI was
-          used with a time window.
+        - ``Dict[Union[int, str], Optional[float]]``: only if a CVI
+          class was used (not a CVIAggregator and if no time window was
+          used)
+        - ``List[List[Dict[Union[int, str], Optional[float]]]]``: only if both a
+          CVIAggregator was used and a time window
+        - ``List[Dict[Union[int, str], Optional[float]]]``: otherwise, that is to
+          say, if a CVIAggregator was used without time window, or if a
+          CVI was used with a time window.
+
+          The keys of the dictionaries are of type ``int`` if :math:`k`
+          was the main clustering parameter, and of type ``str`` otherwise.
+          When ``k`` is the main clustering parameter, integer dictionary
+          keys represent the tested numbers of clusters. When it is not the
+          main parameter, string keys identify the independently generated
+          clusterings.
+
+          The values of the dictionaries are either a float representing
+          the CVI value for the given clustering, or ``None`` if the
+          score could not be computed (for example because of an
+          :class:`pycvi.exceptions.InvalidKError` is raised by the CVI
+          or a :class:`pycvi.exceptions.EmptyClusterError` error was
+          raised when generating the clustering). Note that it is
+          possible that all scores are `None`, if for example a
+          clustering method not based on k was used and always gave a
+          single cluster, while the given CVI requires at least two
+          clusters to compute a score.
+
+    Raises
+    ------
+    ValueError
+        If the clusterings are not compatible with the CVI type, for
+        example if a monotonous CVI is used with a clustering method
+        that doesn't use :math:`k` as the main parameter.
     """
 
     # --------------------------------------------------------------
     # -------- Compute score, cluster params, etc. -----------------
     # --------------------------------------------------------------
 
+    # Now the data has shape (N, T, d) in any case
     data_copy = set_data_shape(data)
+
+    # Generate a list of samples from the uniform distribution
     l_data0 = generate_uniform(
         data_copy, zero_type=zero_type, N_zero=N_zero, rng=rng
     )
     (N, T, d) = data_copy.shape
+
+    # Fit the scaler before passing it already fitted to prepare_data
     if scaler is not None:
         scaler.fit(data_copy.reshape(N*T, d))
 
@@ -381,14 +437,17 @@ def compute_all_scores(
     ]
     n_windows = len(data_clus)
 
+    # Make sure clusterings has correct type, and check whether it was
+    # a list of dict (typically when using sliding_window) or directly a dict
     try:
         clusterings, was_list = _check_list_of_dict(clusterings)
     except ValueError as e:
         msg = f"clusterings in compute_all_scores: {e}"
         raise ValueError(msg)
+    # Return list if we have to or really wanted to
     return_list = return_list or was_list
 
-    # Special case with aggregators
+    # To harmonize future treatment, consider cvi as a list of cvis.
     if hasattr(cvi, '_is_aggregator') and cvi._is_aggregator:
         list_cvi = cvi.cvis
         list_cvi_kwargs = cvi.cvi_kwargs
@@ -410,17 +469,41 @@ def compute_all_scores(
     # "clusters" in cvi functions
     for i in range(len(list_cvi)):
         for t_w in range(n_windows):
-            for n_clusters in clusterings[t_w].keys():
+            for key in clusterings[t_w].keys():
+
+                # Make sure the clusterings are compatible with the CVI type
+                if (
+                    not isinstance(key, int)
+                    and list_cvi[i].cvi_type == "monotonous"
+                ):
+                    raise ValueError(
+                        f"Monotonous CVIs are only compatible with clustering "
+                        + "methods where k is the main parameter. Computed CVIs "
+                        + "seem to be coming from clustering methods that didn't "
+                        + "use k as the main parameter because clustering "
+                        + f"identifiers are not of type int but found type: \n"
+                        + f"{type(key)}"
+                        + f"\n\nPlease use clustering methods where k is the main parameter or use a CVI of type 'absolute' for these clusterings."
+                    )
 
                 # Find cluster membership of each datapoint
-                clusters = clusterings[t_w][n_clusters]
+                clusters = clusterings[t_w][key]
+
+                # Find the number of clusters (with special case k=0)
+                if key == 0:
+                    n_clusters = 0
+                else:
+                    n_clusters = len(clusters)
 
                 # Take the data used for clustering while taking into
                 # account the difference between time step indices
                 # with/without sliding window
                 X_clus = data_clus[t_w]
 
-                score_kw = list_cvi[i].get_cvi_kwargs(
+                # Trick to make sure all CVIs will get their actual kwargs
+                # Because some needs more than others, so we re-adjust
+                # accordingly by calling their "get_cvi_kwargs" method.
+                f_cvi_kw = list_cvi[i].get_cvi_kwargs(
                     X_clus=X_clus,
                     clusterings_t=clusterings[t_w],
                     n_clusters=n_clusters,
@@ -438,16 +521,19 @@ def compute_all_scores(
                     for data_clus0 in l_data_clus0:
                         X_clus0 = data_clus0[t_w]
                         try:
+
+                            # Actual call to the CVI
                             l_res_score.append(list_cvi[i](
                                 X_clus0,
                                 clusters,
-                                cvi_kwargs=score_kw,
+                                cvi_kwargs=f_cvi_kw,
                             ))
                         except InvalidKError as e:
                             pass
                     if l_res_score:
                         res_score = np.mean(l_res_score)
-                    # If it gave a "InvalidKError" for each sample return None
+                    # If it gave a "InvalidKError" for each sample (typically because the CVI doesn't accept the case k=0
+                    # (or 1? to double-check...)), then returns None
                     else:
                         res_score = None
                 else:
@@ -457,14 +543,14 @@ def compute_all_scores(
                         res_score = list_cvi[i](
                             X_clus,
                             clusters,
-                            cvi_kwargs=score_kw,
+                            cvi_kwargs=f_cvi_kw,
                         )
                     # Ignore if the score was used with a wrong number
                     # of clusters
                     except InvalidKError as e:
                         res_score = None
 
-                scores_i_t_n[i][t_w][n_clusters] = res_score
+                scores_i_t_n[i][t_w][key] = res_score
 
     # -------------------------- Fix output type ------------------------------
 
