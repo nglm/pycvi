@@ -874,11 +874,14 @@ class CVIAggregator():
             # Otherwise update votes:  votes[t][k[t]] += 1
             else:
                 for t in range(n_time_windows):
+                    assert k[t] != None, (
+                        f"Internal error: by then, k[t] should not be Ǹone"
+                    )
                     votes[t][k[t]] = votes[t].pop(k[t], 0) + 1
             # And in any case, keep track of the selected k for each CVI
             # Note that this one can contain some None.
             finally:
-                all_selected[i] = k
+                all_selected[i] = k.copy()
 
         # --------------------- Majority vote --------------------------
         # If each individual CVI gave None, raise SelectionError
@@ -891,6 +894,11 @@ class CVIAggregator():
             raise SelectionError(msg)
         # Otherwise find majority vote (take the lowest one in case of a tie)
         else:
+
+            assert None not in votes, (
+                f"Internal error: by then, votes keys should not contain None"
+            )
+
             # update attributes
             self.votes = votes
             self.all_selected_k = all_selected

@@ -844,6 +844,15 @@ def generate_all_clusterings(
                     if verbose >= 1:
                         print(str(e))
                     clusters = None
+
+                if len(clusters) != n_clusters:
+                    if verbose >= 1:
+                        msg = (
+                            f"Clustering with {n_clusters} clusters generated only {len(clusters)} clusters."
+                        )
+                        print(msg, flush=True)
+                    clusters = None
+
                 t_end = time.time()
                 if verbose >= 2:
                     dt = t_end - t_start
