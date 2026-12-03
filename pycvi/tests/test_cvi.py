@@ -2,7 +2,7 @@ import numpy as np
 from numpy.testing import assert_array_equal
 import pytest
 from aeon.clustering import TimeSeriesKMeans
-from sklearn.cluster import KMeans, AgglomerativeClustering
+from sklearn.cluster import KMeans, AgglomerativeClustering, OPTICS
 from sklearn.preprocessing import StandardScaler
 from typing import Dict, List, Union
 
@@ -51,7 +51,7 @@ def _aux_test_selected(cvi, scores_k: Dict[int, float]):
             assert False
     else:
         k_selected = cvi.select(scores_k)
-        assert type(k_selected) == int
+        assert type(k_selected) in [int, str]
 
 def _aux_test_select_aggr(
     aggr,
@@ -81,21 +81,21 @@ def _aux_test_select_aggr(
             # List[dict]
             assert type(aggr.votes) == list
             assert type(aggr.votes[0]) == dict
-            # List[List[int]]
+            # List[List[int, str]]
             assert type(aggr.all_selected_k) == list
             assert type(aggr.all_selected_k[0]) == list
-            assert type(aggr.all_selected_k[0][0]) == int
-            # List[int]
+            assert type(aggr.all_selected_k[0][0]) in [int, str]
+            # List[int, str]
             assert type(selected_k) == list
-            assert type(selected_k[0]) == int
+            assert type(selected_k[0]) in [int, str]
         else:
             # dict
             assert type(aggr.votes) == dict
-            # List[int]
+            # List[int, str]
             assert type(aggr.all_selected_k) == list
-            assert type(aggr.all_selected_k[0]) == int
-            # int
-            assert type(selected_k) == int
+            assert type(aggr.all_selected_k[0]) in [int, str]
+            # int or str
+            assert type(selected_k) in [int, str]
 
 
 def test_Scores():
@@ -135,7 +135,7 @@ def test_Scores():
                 # float
                 _aux_check_float(scores_t_k[0], or_None=True)
 
-                # int
+                # int (could be str, but not with TSKMeans)
                 _aux_test_selected(s, scores_t_k)
 
         # Not using ts_dist nor window but forcing output to be list
@@ -169,11 +169,11 @@ def test_Scores():
                 # float
                 _aux_check_float(scores_t_k[0][0], or_None=True)
 
-                # List[int]
+                # List[int] (could be List[str], but not with KMeans)
                 for scores_k in scores_t_k:
                     _aux_test_selected(s, scores_k)
 
-                # int
+                # int (could be str, but not with KMeans)
                 _aux_test_selected(s, scores_t_k[0])
 
     # ---------- Test on clustering benchmark dataset ------------------
@@ -200,6 +200,65 @@ def test_Scores():
 
             # int
             _aux_test_selected(s, scores_t_k)
+
+
+    # ---------- Test with method not based on K ------------------
+    ts_dist = False
+    data, meta = _load_data_from_github(PATH + "xclara.arff")
+
+    model_class = {
+        "01" : OPTICS,
+        "02" : OPTICS,
+        "03" : OPTICS,
+    }
+    model_kw = {
+        "01" : {"metric": "l1","xi": 0.01, "min_samples" : 2},
+        "02" : {"metric": "minkowski", "min_samples" : 2},
+        "03" : {
+            "min_samples" : 2
+        },
+    }
+
+    fit_predict_kw = {
+        "01": {},
+        "02": {},
+        "03": {}
+    }
+
+    clusterings_t_k = generate_all_clusterings(
+            data, model_class,
+            model_kw=model_kw,
+            fit_predict_kw=fit_predict_kw,
+            model_class_kw={},
+            ts_dist=ts_dist, time_window=None, transformer=None,
+            scaler=StandardScaler(),
+        )
+    for score in CVIs:
+        for cvi_type in score.cvi_types:
+            s = score(cvi_type=cvi_type)
+
+            if s.cvi_type != "absolute":
+                continue
+
+            scores_ids = compute_all_scores(
+                s, data, clusterings_t_k,
+                transformer=None, scaler=StandardScaler(), ts_dist=ts_dist,
+                time_window=None
+            )
+
+            # Dict[int, float]
+            assert (len(scores_ids) == 3)
+            for key in model_class.keys():
+                # all clusterings were computed
+                assert key in scores_ids
+            # Dict[int, float]
+            assert (type(scores_ids) == dict)
+
+            # float
+            _aux_check_float(scores_ids["01"], or_None=True)
+
+            # str
+            _aux_test_selected(s, scores_ids)
 
 def test_is_relevant():
     l_score1 = [-1.,  -1., -1.,  1.,  1.,  1.]
