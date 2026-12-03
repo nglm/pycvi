@@ -337,6 +337,11 @@ class CVI():
             The CVI values obtained for the provided :math:`k` range or
             the provided clustering experiments identifiers, if
             :math:`k` was not the main parameter.
+
+            Some (and actually even all) elements can be `None` if the
+            number of clusters was incompatible with the CVI used or if
+            the clustering model didn't converge for a given :math:`k`
+            value.
         cvi_type : str, optional
             The type of CVI to use in the selection scheme. Note that
             for most cases it is redundant with the attribute
@@ -526,7 +531,11 @@ class CVI():
 
     def select(
         self,
-        scores_t_k: Union[List[Dict[Union[int, str], float]], Dict[Union[int, str], float]],
+        scores_t_k: Union[
+            List[List[Dict[Union[int, str], Optional[float]]]],
+            List[Dict[Union[int, str], Optional[float]]],
+            Dict[Union[int, str], Optional[float]]
+        ],
         return_list: bool = False,
     ) -> Union[List[Union[int, str]], Union[int, str]]:
         """
@@ -544,11 +553,16 @@ class CVI():
 
         Parameters
         ----------
-        scores_t_k : Union[List[Dict[Union[int, str], float]], Dict[Union[int, str], float]]
+        scores_t_k : Union[ List[List[Dict[Union[int, str], Optional[float]]]], List[Dict[Union[int, str], Optional[float]]], Dict[Union[int, str], Optional[float]] ],
             The CVI values obtained for the provided :math:`k` range (or
             the provided clustering experiments identifiers, if
             :math:`k` was not the main parameter) and for the potential
             :math:`t` iterations to consider in time.
+
+            Some (and actually even all) elements can be `None` if the
+            number of clusters was incompatible with the CVI used or if
+            the clustering model didn't converge for a given :math:`k`
+            value.
         return_list: bool, optional
             Determines whether the output should be forced to be a
             list, even when no sliding window is used, by default
@@ -769,7 +783,10 @@ class CVIAggregator():
 
     def select(
         self,
-        scores_i_t_k: Union[List[List[Dict[Union[int, str], Optional[float]]]], List[Dict[Union[int, str], Optional[float]]]],
+        scores_i_t_k: Union[
+            List[List[Dict[Union[int, str], Optional[float]]]],
+            List[Dict[Union[int, str], Optional[float]]]
+        ],
         return_list: bool = False,
     ) -> Union[List[Union[int, str]], Union[int, str]]:
         """
@@ -802,6 +819,11 @@ class CVIAggregator():
             :math:`k` was not the main parameter) and for the potential
             :math:`t` iterations to consider in time and for each CVI
             :math:`i` aggregated.
+
+            Some (and actually even all) elements can be `None` if the
+            number of clusters was incompatible with the CVI used or if
+            the clustering model didn't converge for a given :math:`k`
+            value.
         return_list: bool, optional
             Determines whether the output should be forced to be a
             list, even when no sliding window is used, by default
@@ -827,13 +849,16 @@ class CVIAggregator():
         # Just to force the list format and get the number of time windows
         scores_0_t_k, was_list = _check_list_of_dict(scores_i_t_k[0])
         n_time_windows = len(scores_0_t_k)
+
+        # Preparing votes (Dict[Union[int, str], int] for each time window)
         votes = [{} for _ in range(n_time_windows)]
-        # All k_selected for each CVI
+
+        # Preparing all k_selected for each CVI
         all_selected = [
             [None for _ in range(n_time_windows)]
             for _ in range(self.n_cvis)
         ]
-        # k selected after aggregation by majority vote
+        # Preparing k selected after aggregation by majority vote
         k_selected = [None for _ in range(n_time_windows)]
 
 
@@ -846,11 +871,12 @@ class CVIAggregator():
             # If no k could be selected with this CVI
             except SelectionError as e:
                 k = [None for _ in range(n_time_windows)]
-            # Otherwise update votes
+            # Otherwise update votes:  votes[t][k[t]] += 1
             else:
                 for t in range(n_time_windows):
                     votes[t][k[t]] = votes[t].pop(k[t], 0) + 1
             # And in any case, keep track of the selected k for each CVI
+            # Note that this one can contain some None.
             finally:
                 all_selected[i] = k
 

@@ -733,6 +733,10 @@ def generate_all_clusterings(
         The keys of the dictionaries are of type ``int`` if :math:`k`
         was the main clustering parameter, and of type ``str``
         otherwise.
+
+        The values of the dictionaries are either a list of clusters
+        (each cluster is a list of datapoint indices) or ``None`` if the
+        clustering algorithm did not converge for that number of clusters.
     """
     # --------------------------------------------------------------
     # --------------------- Preliminary ----------------------------

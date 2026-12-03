@@ -309,6 +309,12 @@ def compute_all_scores(
         distinguish different clusterings of the same dataset, typically
         if the clustering method(s) used don't use :math:`k` as the main
         parameter.
+
+        ``clusterings_t_k[t_w][k]`` can be `None` if the clustering
+        algorithm didn't converge for the given number of clusters
+        :math:`k` and time window :math:`t_w` and a
+        :class:`pycvi.exceptions.EmptyClusterError` error was raised.
+
     transformer : callable, optional
         A potential additional preprocessing step, by default None. If
         None, no transformation is applied to the data.
@@ -374,6 +380,17 @@ def compute_all_scores(
           keys represent the tested numbers of clusters. When it is not the
           main parameter, string keys identify the independently generated
           clusterings.
+
+          The values of the dictionaries are either a float representing
+          the CVI value for the given clustering, or ``None`` if the
+          score could not be computed (for example because of an
+          :class:`pycvi.exceptions.InvalidKError` is raised by the CVI
+          or a :class:`pycvi.exceptions.EmptyClusterError` error was
+          raised when generating the clustering). Note that it is
+          possible that all scores are `None`, if for example a
+          clustering method not based on k was used and always gave a
+          single cluster, while the given CVI requires at least two
+          clusters to compute a score.
 
     Raises
     ------
@@ -515,7 +532,8 @@ def compute_all_scores(
                             pass
                     if l_res_score:
                         res_score = np.mean(l_res_score)
-                    # If it gave a "InvalidKError" for each sample return None
+                    # If it gave a "InvalidKError" for each sample (typically because the CVI doesn't accept the case k=0
+                    # (or 1? to double-check...)), then returns None
                     else:
                         res_score = None
                 else:
