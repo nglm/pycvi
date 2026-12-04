@@ -1475,7 +1475,7 @@ def davies_bouldin(
 
     # Compute R_is = max_j of R_ijs when i != j
     R_is = [
-        np.amax(R_ijs) for i in range(k)
+        np.amax(R_ijs[i]) for i in range(k)
     ]
 
     DB = (1/k) * np.sum(R_is)
