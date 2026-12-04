@@ -33,6 +33,7 @@ def f_intra(
 
     Parameters
     ----------
+
     cluster : np.ndarray, shape ``(N, d)`` or ``(N, w, d)`` if
     ``ts_dist=True``.
         A cluster of size ``N``.
@@ -51,11 +52,15 @@ def f_inertia(
     cluster: np.ndarray,
     dist_kwargs: dict = {},
     avg_kwargs: dict = {},
+    squared: bool = True,
 ) -> float:
     """
     Inertia of a group of elements.
 
-    The inertia is defined as the sum of (squared) distances between the datapoints in the cluster and its centroid.
+    By default, the inertia is defined as the sum of squared distances
+    between the datapoints in the cluster and its centroid. If
+    ``squared=False``, the sum of the unsquared distances is returned
+    instead.
 
     Parameters
     ----------
@@ -69,7 +74,10 @@ def f_inertia(
     avg_kwargs : dict, optional
         Keyword arguments for the average function. See
         :func:`pycvi.cluster.compute_center` and
-        :func:`pycvi.cluster.compute_centers` for more information.
+        func:`pycvi.cluster.compute_centers` for more information.
+    squared : bool, optional
+        If ``True`` (default), sum the squared distances to the
+        centroid. If ``False``, sum the unsquared distances.
 
     Returns
     -------
@@ -78,6 +86,8 @@ def f_inertia(
     """
     centroid = compute_center(cluster, keepdims=True, avg_kwargs=avg_kwargs)
     dist = f_cdist(cluster, centroid, dist_kwargs=dist_kwargs)
+    if squared:
+        return float(np.sum(np.square(dist)))
     return float(np.sum(dist))
 
 def f_diameter(
