@@ -159,7 +159,10 @@ def _compute_subscores(
     N = len(X)
     prefixes = ["", "sum_", "mean_", "weighted_"]
     score_tmp = [
-            reduce(f_score(X[cluster], dist_kwargs), reduction)
+            reduce(
+                f_score(X[cluster], dist_kwargs=dist_kwargs, **score_kwargs),
+                reduction,
+            )
             for cluster in clusters
         ]
     if (score_type in [p + main_score for p in prefixes] ):
@@ -242,7 +245,7 @@ def _compute_score(
         # Inertia-based scores
         if (score_type.endswith("inertia")):
             # inertia also takes avg_kwargs, so we merge dict
-            score_kwargs = avg_kwargs | score_kwargs
+            score_kwargs = {"avg_kwargs": avg_kwargs} | score_kwargs
             score = _compute_subscores(
                 score_type, X, clusters, "inertia", f_inertia,
                 dist_kwargs=dist_kwargs, score_kwargs=score_kwargs

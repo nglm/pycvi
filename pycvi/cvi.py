@@ -1834,7 +1834,7 @@ class Inertia(CVI):
     """
     The inertia of a clustering.
 
-    This index is monotonous and and smaller values are considered
+    This index is monotonous and smaller values are considered
     better.
 
     Possible `cvi_type` values: "monotonous".
@@ -1850,6 +1850,11 @@ class Inertia(CVI):
     cvi_type : str, optional
         Determines how the index should be interpreted, when selecting
         the best clustering, by default "monotonous".
+    squared : bool, optional
+        Whether to sum squared distances to the centroid (classic
+        inertia / within-cluster sum of squares) or plain distances, by
+        default True. Can also be overridden per call with
+        ``cvi_kwargs={"squared": ...}``.
     """
 
     cvi_types: List[str] = ["monotonous"]
@@ -1861,13 +1866,15 @@ class Inertia(CVI):
         self,
         reduction: Union[str, callable] = "sum",
         cvi_type: str = "monotonous",
+        squared: bool = True,
     ) -> None:
 
         f_k_condition = lambda k: k>=0
 
-        def cvi_function(X, clusters, reduction=reduction):
+        def cvi_function(X, clusters, reduction=reduction, squared=squared):
             return reduce(_compute_score(
-                "list_inertia", X, clusters, dist_kwargs={}, score_kwargs={}
+                "list_inertia", X, clusters, dist_kwargs={},
+                score_kwargs={"squared": squared},
                 ), reduction)
 
         super().__init__(
