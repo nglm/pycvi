@@ -264,6 +264,8 @@ def generate_uniform(
     # Determine how to measure the score of the 0th component
     # TODO: We should use a mean and a var that make sense in the
     # case of time series
+    rng = set_random_state(rng, Generator)
+
     if zero_type == 'bounds':
         # Get the parameters of the uniform distribution using min and
         # max. We keep all the dims except the first one (hence the [0])
