@@ -317,6 +317,75 @@ class CVI():
         """
         return cvi_kwargs
 
+    def check_compatible_CVI_values(
+            self,
+            scores: Dict[Union[int, str], Optional[float]],
+            cvi_type: Optional[str] = None,
+    ) -> None:
+        """
+        Check if the CVI values are compatible with the CVI type.
+
+        Parameters
+        ----------
+        scores : Dict[Union[int, str], Optional[float]]
+            The CVI values obtained for the provided :math:`k` range or
+            the provided clustering experiments identifiers, if
+            :math:`k` was not the main parameter.
+
+            Some (and actually even all) elements can be `None` if the
+            number of clusters was incompatible with the CVI used or if
+            the clustering model didn't converge for a given :math:`k`
+            value.
+        cvi_type : str, optional
+            The type of CVI to use in the selection scheme. Note that
+            for most cases it is redundant with the attribute
+            `CVI.cvi_type` but it may facilitate the selection for
+            CVIs that use base cases with small adjustments, by
+            default None.
+
+        Raises
+        ------
+        IncompatibleCVIError
+            If the CVI values are not compatible with the CVI type.
+            Notably, if the CVI is monotonous or if the CVI relies on k
+            being the main parameter, then the CVI values identifiers
+            must be of type int.
+        """
+        # Because some custom criterion_function relies on the general
+        # case "monotonous"/"absolute"
+        if cvi_type is None:
+            cvi_type = self.cvi_type
+        # For monotonous CVIs
+        if cvi_type == "monotonous":
+
+            if not all(isinstance(k, int) for k in scores.keys()):
+                raise IncompatibleCVIError(
+                    f"Monotonous CVIs are only compatible with clustering "
+                    + "methods where k is the main parameter. Computed CVIs "
+                    + "seem to be coming from clustering methods that didn't "
+                    + "use k as the main parameter because clustering "
+                    + f"identifiers are not of type int but: \n"
+                    + f"{[type(key) for key in scores.keys()]} "
+                    + f"\n\nPlease use clustering methods where k is the main parameter or use a CVI of type 'absolute' for these clusterings."
+                )
+        else:
+
+            if (
+                self.k_as_main_param and
+                not all(isinstance(k, int) for k in scores.keys())
+            ):
+                raise IncompatibleCVIError(
+                    f"{self} is only compatible with clustering methods where"
+                    + " k is the main parameter. Computed CVIs values"
+                    + " seem to be coming from clustering methods that didn't "
+                    + "use k as the main parameter because clustering "
+                    + f"identifiers are not of type int but: \n"
+                    + f"{[type(key) for key in scores.keys()]} "
+                    + f"\n\nPlease use clustering methods where k is the main"
+                    + "parameter or use a CVI compatible with clustering "
+                    + "methods not using k as the main parameter"
+                )
+
     def criterion(
         self,
         scores: Dict[Union[int, str], Optional[float]],
@@ -325,11 +394,17 @@ class CVI():
         """
         The default selection method for regular cases.
 
-        Regular cases included monotonous/absolute/pseudo-monotonous and
-        maximise=True/False with improve=True/False.
+        Regular cases included: monotonous/absolute/pseudo-monotonous and
+        maximise=True/False with improve=True/False. In the monotonous
+        case, the CVI values are expected to increase (or decrease) as
+        the number of clusters increases, and the selection is based on
+        the biggest increase or drop.
 
-        Does not take into account rules that are specific to a CVI,
-        such as the Gap statistic, Hartigan, etc.
+        This function does not take into account rules that are specific
+        to a CVI, such as the Gap statistic, Hartigan, etc. In that
+        case, the CVI class should implement its own selection method.
+        See for example the implementation of the `_f_criterion` method
+        in the :class:`pycvi.cvi.GapStatistic` class.
 
         Returns `None` if no clustering could be selected because all
         scores were invalid or because all valid and relevant scores were
@@ -365,7 +440,7 @@ class CVI():
 
         Raises
         ------
-        ValueError
+        IncompatibleCVIError
             If the CVI values are not compatible with the CVI type, for
             example if a monotonous CVI is used with a clustering method
             that doesn't use :math:`k` as the main parameter.
@@ -374,6 +449,9 @@ class CVI():
         # case "monotonous"/"absolute"
         if cvi_type is None:
             cvi_type = self.cvi_type
+
+        self.check_compatible_CVI_values(scores, cvi_type=cvi_type)
+
         # For monotonous CVIs
         if cvi_type == "monotonous":
             # Remove special cases if the score couldn't be computed
@@ -381,37 +459,35 @@ class CVI():
             # the clustering model didn't converge
             scores_valid = {k: s for k,s in scores.items() if s is not None}
 
-            if not all(isinstance(k, int) for k in scores_valid.keys()):
-                raise ValueError(
-                    f"Monotonous CVIs are only compatible with clustering "
-                    + "methods where k is the main parameter. Computed CVIs "
-                    + "seem to be coming from clustering methods that didn't "
-                    + "use k as the main parameter because clustering "
-                    + f"identifiers are not of type int but: \n"
-                    + f"{[type(key) for key in scores_valid.keys()]} "
-                    + f"\n\nPlease use clustering methods where k is the main parameter or use a CVI of type 'absolute' for these clusterings."
-                )
-
             selected_id = None
             max_diff = 0
 
             # Sort k in increasing order
             list_k = sorted(scores_valid.keys())
 
-            # If score improving with k, then compare last to current
-            # Otherwise compare current to next
-            if self.improve:
-                # Take the 1st score / k as the initial relevant score / k
-                last_relevant_score = scores_valid[list_k[0]]
-                last_relevant_k = list_k[0]
-                list_k_compare = list_k[1:]
+            # --- Take care of special cases with many None values ---
+            if len(list_k) == 0:
+                list_k_compare = []
+                selected_id = None
+            elif len(list_k) == 1:
+                list_k_compare = []
+                selected_id = list_k[0]
+            # ------ Else prepare regular case ------
             else:
-                # Take the last score / k as the initial relevant score / k
-                last_relevant_score = scores_valid[list_k[-1]]
-                last_relevant_k = list_k[-1]
-                list_k_compare = list_k[:-1]
+                # If score improving with k, then compare last to current
+                # Otherwise compare current to next
+                if self.improve:
+                    # Take the 1st score / k as the initial relevant score / k
+                    last_relevant_score = scores_valid[list_k[0]]
+                    last_relevant_k = list_k[0]
+                    list_k_compare = list_k[1:]
+                else:
+                    # Take the last score / k as the initial relevant score / k
+                    last_relevant_score = scores_valid[list_k[-1]]
+                    last_relevant_k = list_k[-1]
+                    list_k_compare = list_k[:-1]
 
-            # Find the biggest increase / drop
+            # ---- Regular monotonous case: Find the biggest increase/drop ----
             for k in list_k_compare:
 
                 # Special case for example for Hartigan where
@@ -464,8 +540,9 @@ class CVI():
                 selected_id = None
         # For absolute CVIs
         elif cvi_type == "absolute":
-            #
+
             scores_valid = {id: s for id, s in scores.items() if s is not None}
+
             # Special case if None if all scores were None (because of
             # the condition on k or because the model didn't converge)
             if scores_valid == {}:

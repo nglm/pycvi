@@ -8,7 +8,8 @@ from typing import Dict, List, Union
 
 from ._utils import _aux_check_float
 from ..cvi import (
-    CVIs, CVI, CVIAggregator, Diameter, CalinskiHarabasz, ScoreFunction
+    CVIs, CVI, CVIAggregator, Diameter, CalinskiHarabasz, ScoreFunction,
+    GapStatistic, Inertia, CalinskiHarabasz
 )
 from ..datasets._mini import mini
 from ..compute_scores import (
@@ -16,7 +17,7 @@ from ..compute_scores import (
 )
 from ..cluster import generate_all_clusterings
 from .._utils import _load_data_from_github
-from ..exceptions import SelectionError
+from ..exceptions import SelectionError, IncompatibleCVIError
 
 URL_ROOT = 'https://raw.githubusercontent.com/nglm/clustering-benchmark/master/src/main/resources/datasets/'
 PATH = URL_ROOT + "artificial/"
@@ -96,6 +97,64 @@ def _aux_test_select_aggr(
             assert type(aggr.all_selected_k[0]) in [int, str]
             # int or str
             assert type(selected_k) in [int, str]
+
+def test_check_compatible_CVI_values():
+    scores_k = {
+        0: 10000, 2: 9000, 4: None, 5: 15000, 6: 40000, 7: 3000
+    }
+    scores_not_k = {
+        "01" : 10000, "02" : 9000, "03" : 5000, "04": None,
+    }
+
+    scores_None_k = {
+        0: None, 2: None, 4: None, 5: None
+    }
+
+    scores_None_not_k = {
+        "01": None, "02": None, "03": None, "04": None
+    }
+
+    gap_monotonous = GapStatistic("monotonous")
+    gap_original = GapStatistic("original")
+    inertia = Inertia()
+    ch = CalinskiHarabasz("original")
+    ch_monotonous = CalinskiHarabasz("monotonous")
+
+    # ------- Test with monotonous ----------
+    with pytest.raises(IncompatibleCVIError):
+        gap_monotonous.check_compatible_CVI_values(scores_not_k)
+    gap_monotonous.check_compatible_CVI_values(scores_k)
+
+    with pytest.raises(IncompatibleCVIError):
+        inertia.check_compatible_CVI_values(scores_not_k)
+
+    with pytest.raises(IncompatibleCVIError):
+        ch_monotonous.check_compatible_CVI_values(scores_not_k)
+
+    # ------- Test with original but based on k ----------
+    with pytest.raises(IncompatibleCVIError):
+        gap_original.check_compatible_CVI_values(scores_not_k)
+    gap_original.check_compatible_CVI_values(scores_k)
+
+    # ------- Test with original but not based on k ----------
+    ch.check_compatible_CVI_values(scores_not_k)
+    ch.check_compatible_CVI_values(scores_k)
+
+    # --------------- Test all --------------------------
+    for cvi_class in CVIs:
+        for cvi_type in cvi_class.cvi_types:
+            cvi = cvi_class(cvi_type=cvi_type)
+
+            # Should work in any case when CVI values are based on k
+            cvi.check_compatible_CVI_values(scores_k)
+
+            # Should fail if incompatible
+            if cvi.k_as_main_param:
+                with pytest.raises(IncompatibleCVIError):
+                    cvi.check_compatible_CVI_values(scores_not_k)
+            # Otherwise, should not fail
+            else:
+                cvi.check_compatible_CVI_values(scores_not_k)
 
 
 def test_Scores():
