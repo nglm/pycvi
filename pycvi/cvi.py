@@ -148,6 +148,8 @@ class CVI():
         "absolute", "monotonous" or "original" (note that not all
         CVIs can have these 3 interpretations), by default
         "monotonous"
+    k_as_main_param : bool, optional
+        Specifies whether the CVI must be used only with clustering methods that use :math:`k` as the main parameter, by default True.
     criterion_function : Callable, optional
         Determines how the best clustering should be selected
         according to their corresponding CVI values, by default None
@@ -180,6 +182,7 @@ class CVI():
         maximise: bool = True,
         improve: bool = True,
         cvi_type: str = "monotonous",
+        k_as_main_param: bool = True,
         criterion_function: Optional[Callable] = None,
         k_condition: Optional[Callable] = None,
         ignore0: bool = False,
@@ -197,6 +200,7 @@ class CVI():
                 "cvi_type {} invalid for {}. Please choose among {}".format(cvi_type, str(self), self.cvi_types)
             )
         self.k_condition = k_condition
+        self.k_as_main_param = bool(k_as_main_param)
         self.ignore0 = ignore0
         self.N = None
         self.d = None
@@ -941,6 +945,9 @@ class Hartigan(CVI):
 
     A monotonous approach can also be taken.
 
+    In any case, the Hartigan index is not compatible with clustering
+    methods not using :math:`k` as the main parameter.
+
     Possible `cvi_type` values: "monotonous" or "original".
 
     Parameters
@@ -965,6 +972,7 @@ class Hartigan(CVI):
             maximise=False,
             improve=True,
             cvi_type=cvi_type,
+            k_as_main_param=True,
             criterion_function=self._f_criterion,
             k_condition= f_k_condition,
             ignore0 = True,
@@ -1105,6 +1113,7 @@ class CalinskiHarabasz(CVI):
             maximise=True,
             improve=True,
             cvi_type=cvi_type,
+            k_as_main_param= not bool(cvi_type == "absolute"),
             k_condition = f_k_condition,
         )
 
@@ -1224,6 +1233,7 @@ class GapStatistic(CVI):
             maximise=True,
             improve=True,
             cvi_type=cvi_type,
+            k_as_main_param=True,
             k_condition=f_k_condition,
             criterion_function=self._f_criterion,
             ignore0=True,
@@ -1386,6 +1396,7 @@ class Silhouette(CVI):
             maximise=True,
             improve=None,
             cvi_type=cvi_type,
+            k_as_main_param=False,
             k_condition= lambda k: (k>=2)
         )
 
@@ -1427,6 +1438,7 @@ class ScoreFunction(CVI):
             maximise=True,
             improve=None,
             cvi_type=cvi_type,
+            k_as_main_param=False,
             criterion_function=self._f_criterion,
             k_condition= lambda k: (k>=1)
         )
@@ -1530,6 +1542,7 @@ class MaulikBandyopadhyay(CVI):
             maximise=True,
             improve=True,
             cvi_type=cvi_type,
+            k_as_main_param=not bool(cvi_type == "absolute"),
             k_condition= lambda k: (k>=1)
         )
 
@@ -1610,6 +1623,7 @@ class SD(CVI):
             maximise=False,
             improve=True,
             cvi_type=cvi_type,
+            k_as_main_param=False,
             k_condition= lambda k: (k>=2)
         )
 
@@ -1690,6 +1704,7 @@ class SDbw(CVI):
             maximise=False,
             improve=True,
             cvi_type=cvi_type,
+            k_as_main_param=False,
             k_condition= lambda k: (k>=2)
         )
 
@@ -1722,6 +1737,7 @@ class Dunn(CVI):
             maximise=True,
             improve=True,
             cvi_type=cvi_type,
+            k_as_main_param=False,
             k_condition= lambda k: (k>=2)
         )
 
@@ -1757,6 +1773,7 @@ class XB(CVI):
             maximise=False,
             improve=True,
             cvi_type=cvi_type,
+            k_as_main_param=False,
             k_condition= lambda k: (k>=2)
         )
 
@@ -1789,6 +1806,7 @@ class XBStar(CVI):
             maximise=False,
             improve=True,
             cvi_type=cvi_type,
+            k_as_main_param=False,
             k_condition= lambda k: (k>=2)
         )
 
@@ -1824,6 +1842,7 @@ class DB(CVI):
             maximise=False,
             improve=True,
             cvi_type=cvi_type,
+            k_as_main_param=False,
             k_condition= lambda k: (k>=2)
         )
 
@@ -1882,6 +1901,7 @@ class Inertia(CVI):
             maximise=False,
             improve=True,
             cvi_type=cvi_type,
+            k_as_main_param=True,
             k_condition = f_k_condition,
         )
 
@@ -1938,6 +1958,7 @@ class Diameter(CVI):
             maximise=False,
             improve=True,
             cvi_type=cvi_type,
+            k_as_main_param=True,
             k_condition = f_k_condition,
         )
 
