@@ -48,3 +48,14 @@ class SelectionError(ValueError):
     `NaN` or all equal.
     """
     pass
+
+class IncompatibleCVIError(ValueError):
+    """
+    The CVI is not compatible with the clustering method used or the CVI
+    values, probably because the CVI is monotonous and the CVI values
+    were computed with on clusterings that did not have increasing and
+    contiguous number of clusters, or because the CVI relies on k being
+    the main parameter, but was given a clustering method that does not
+    have k as the main parameter.
+    """
+    pass

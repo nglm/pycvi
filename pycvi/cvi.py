@@ -121,7 +121,7 @@ from .compute_scores import _compute_score
 from ._compare_scores import (
     best_score, better_score, worst_score, argbest, argworst
 )
-from .exceptions import InvalidKError, SelectionError
+from .exceptions import InvalidKError, SelectionError, IncompatibleCVIError
 from ._utils import _check_list_of_dict
 from .config import set_random_state
 
