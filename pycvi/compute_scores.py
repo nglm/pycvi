@@ -22,7 +22,7 @@ from .cluster import (
     compute_center, prepare_data, sliding_window,
     generate_uniform
 )
-from .exceptions import InvalidScoreError, InvalidKError
+from .exceptions import InvalidScoreError, InvalidKError, IncompatibleCVIError
 
 def f_intra(
     cluster: np.ndarray,
@@ -407,10 +407,11 @@ def compute_all_scores(
 
     Raises
     ------
-    ValueError
-        If the clusterings are not compatible with the CVI type, for
-        example if a monotonous CVI is used with a clustering method
-        that doesn't use :math:`k` as the main parameter.
+    IncompatibleCVIError
+        If the CVI is not compatible with the CVI type. Notably, if the
+        CVI is monotonous or if the CVI relies on :math:`k` being the
+        main parameter, then the clustering identifiers must be of type
+        int.
     """
 
     # --------------------------------------------------------------
@@ -489,7 +490,7 @@ def compute_all_scores(
                     not isinstance(key, int)
                     and list_cvi[i].cvi_type == "monotonous"
                 ):
-                    raise ValueError(
+                    raise IncompatibleCVIError(
                         f"Monotonous CVIs are only compatible with clustering "
                         + "methods where k is the main parameter. Computed CVIs "
                         + "seem to be coming from clustering methods that didn't "
