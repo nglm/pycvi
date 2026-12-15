@@ -2,14 +2,17 @@ import numpy as np
 from numpy.testing import assert_array_equal
 import pytest
 from aeon.clustering import TimeSeriesKMeans
-from sklearn.cluster import KMeans, OPTICS, HDBSCAN, AffinityPropagation
+from sklearn.cluster import (
+    KMeans, DBSCAN, OPTICS, HDBSCAN, AffinityPropagation
+)
 from sklearn.preprocessing import StandardScaler
 from typing import List
 
 from ..dist import time_series_metric_with_sklearn
 from ..datasets._mini import mini
 from ..cluster import (
-    sliding_window, prepare_data, _generate_clustering, generate_all_clusterings,
+    sliding_window, prepare_data, _generate_clustering,
+    cluster_noisy_datapoints, generate_all_clusterings,
     generate_uniform, compute_center, compute_centers
 )
 
@@ -172,6 +175,41 @@ def test_sliding_window():
             assert out == out_exp , "out: " + str(out) + " expected " + str(out_exp)
         for out, out_exp in zip(output_np, output_np_exp):
             assert_array_equal(out, out_exp)
+
+def test_cluster_noisy_datapoints():
+
+    # Toy dataset
+    data = np.array([
+        [0, 0],
+        [0, 2],
+        [10, 0],
+        [10, 2],
+        [1, 0],
+        [9, 0],
+        [10, 1],
+    ])
+    labels = np.array([4, 4, 9, 9, -1, -1, -1])
+    noisy = labels == -1
+
+    time_series = np.repeat(data[:, np.newaxis, :], repeats=3, axis=1)
+
+    # Test that all noisy datapoints are assigned to the closest non-noisy datapoint
+    for X in (data, time_series):
+        result = cluster_noisy_datapoints(X, labels.copy())
+
+        assert result.shape == labels.shape
+        assert not np.any(result == -1)
+        assert_array_equal(result[~noisy], labels[~noisy])
+        assert_array_equal(result[noisy], [4, 9, 9])
+
+    # Test that when there is no noisy datapoint, nothing changes
+    labels = np.array([4, 4, 9, 9, 2, 1, 0])
+    for X in (data, time_series):
+        result = cluster_noisy_datapoints(X, labels.copy())
+
+        assert_array_equal(result, labels)
+        assert not np.any(result == -1)
+
 
 def test__generate_clustering():
     """
@@ -412,6 +450,68 @@ def test_generate_all_clusterings():
         assert (type(clusterings_t_k[0][0][0]) == list)
         assert (type(clusterings_t_k[0][0][0][0]) == int)
 
+
+def test_generate_all_clusterings_indpt_of_k_and_force_clustering():
+    """
+    Test shape and type of output of generate_all_clusterings
+    When k is not the main parameter
+    forcing all datapoints to be clustered (e.g. DBSCAN, HDBSCAN),
+    that is to say, there are no -1 labels.
+    """
+
+    for multivariate in [True, False]:
+        data, time = mini(multivariate=multivariate)
+        (N, T, d) = data.shape
+        # NOTE: `data` is kept as (N, T, d): `generate_all_clusterings`
+        # reshapes/windows it internally (via `set_data_shape` and
+        # `prepare_data`), so pre-flattening it here would make it
+        # misinterpret the flattened T*d features as d with T=1.
+
+
+        # Defining ts metric function to use with sklearn clustering
+        metric = time_series_metric_with_sklearn(d=d)
+
+        model_class = {
+            "01" : DBSCAN,
+            "02" : DBSCAN,
+            "03" : HDBSCAN,
+        }
+        model_kw = {
+            "01" : {"eps": 0.3, "min_samples" : 2},
+            "02" : {"eps": 0.5, "min_samples" : 3},
+            "03" : { "min_samples" : 4 },
+        }
+
+        fit_predict_kw = {
+            "01": {},
+            "02": {},
+            "03": {}
+        }
+
+        # ------------- Not using a sliding window -------------------
+        # ---------------- Nor time-series metric --------------------
+
+
+        clusterings_t_k = generate_all_clusterings(
+            data, model_class,
+            n_clusters_range=None,
+            ts_dist=False, time_window=None, transformer=None,
+            scaler=StandardScaler(),
+            model_kw=model_kw,
+            fit_predict_kw=fit_predict_kw,
+            model_class_kw={},
+            force_cluster_all=True,
+        )
+
+        for key in model_class.keys():
+            # all clusterings were computed
+            assert key in clusterings_t_k
+
+        # type Dict[int, List[List[int]]]
+        assert (type(clusterings_t_k) == dict)
+        assert (type(clusterings_t_k["01"]) == list)
+        assert (type(clusterings_t_k["01"][0]) == list)
+        assert (type(clusterings_t_k["01"][0][0]) == int)
 
 def test_generate_all_clusterings_indpt_of_k_and_ts_metric():
     """

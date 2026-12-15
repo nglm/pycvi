@@ -22,6 +22,7 @@ from .config import (
     set_data_shape, _get_model_parameters, default_ts_average_kwargs,
     set_random_state, _use_ts_metric_with_sklearn
 )
+from .dist import f_cdist
 from .exceptions import ShapeError, EmptyClusterError
 from ._utils import _check_model_ids
 
@@ -617,11 +618,67 @@ def get_clustering(y: np.ndarray) -> List[List[int]]:
         clusters.append(cluster)
     return clusters
 
+def cluster_noisy_datapoints(
+        X: np.ndarray,
+        labels:np.ndarray,
+        dist_kwargs: dict = {},
+) -> np.ndarray:
+    """
+    Label noisy datapoints with the label of their closest datapoints.
+
+    Note: this function label noisy datapoints simultaneously, thus
+    labelling datapoints to the closest non-noisy datapoint.
+
+    Distances are computed with :func:`pycvi.dist.f_cdist`. If
+    ``dist_kwargs`` is omitted, its default distance metric is used for
+    the given data shape (see
+    :func:`pycvi.config.set_default_distance_metric` for static data and
+    :func:`pycvi.config.set_default_ts_distance_metric` for time series
+    data.)
+
+    Parameters
+    ----------
+    X : np.ndarray, shape (N, d) or (N, T, d)
+        The original data.
+    labels : np.ndarray, shape (N, )
+        The labels for each datapoint, with -1 for noisy datapoints.
+    Returns
+    -------
+    np.ndarray, shape (N, )
+        The updated labels for each datapoint.
+    """
+
+    # Get the indices of the noisy datapoints
+    noisy_indices = np.where(labels == -1)[0]
+
+    # Get the indices of the non-noisy datapoints
+    non_noisy_indices = np.where(labels != -1)[0]
+
+    # Get the non-noisy datapoints
+    non_noisy_points = X[non_noisy_indices]
+
+    # For each noisy datapoint, find the closest non-noisy datapoint
+    for noisy_index in noisy_indices:
+        noisy_point = X[noisy_index]
+
+        distances = f_cdist(
+            noisy_point[np.newaxis, ...],
+            non_noisy_points,
+            dist_kwargs=dist_kwargs.copy(),
+        )[0]
+
+        closest_non_noisy_index = np.argmin(distances)
+        labels[noisy_index] = labels[non_noisy_indices[closest_non_noisy_index]]
+
+    return labels
 
 def _generate_clustering(
     model_class: Callable,
     model_kw : Dict = {},
     fit_predict_kw : Dict = {},
+    force_cluster_all:bool = False,
+    X:np.ndarray = None,
+    force_cluster_all_dist_kwargs: dict = {},
 ) -> List[List[int]]:
     """
     Generate a clustering instance with the given model/fit parameters
@@ -635,6 +692,18 @@ def _generate_clustering(
         {}.
     fit_predict_kw : dict, optional
         Dict of kw for the fit_predict method, defaults to {}
+    force_cluster_all : bool, optional
+        If True, force all datapoints to be assigned to a cluster, by default False
+    X : np.ndarray, shape (N, d) or (N, d, T), optional
+        The original data (note that ``(N, d, T)`` is for compatibility with
+        aeon), by default None
+    force_cluster_all_dist_kwargs : dict, optional
+        Keyword arguments for the distance function, by default {}. If
+        not provided, will use the default distance metric defined in
+        :func:`pycvi.config.set_default_distance_metric` for static data
+        and the default distance metric defined in
+        :func:`pycvi.config.set_default_ts_distance_metric` for time
+        series data.
 
     Returns
     -------
@@ -650,6 +719,8 @@ def _generate_clustering(
     # ====================== Fit & predict part =======================
     labels = model_class(**model_kw).fit_predict(**fit_predict_kw)
 
+    if force_cluster_all and X is not None:
+        labels = cluster_noisy_datapoints(X, labels, dist_kwargs=force_cluster_all_dist_kwargs)
     # ==================== clusters ======================
     clusters = get_clustering(labels)
 
@@ -667,6 +738,8 @@ def generate_all_clusterings(
     model_kw: dict = {},
     fit_predict_kw: dict = {},
     model_class_kw: dict = {},
+    force_cluster_all:bool = False,
+    force_cluster_all_dist_kwargs: dict = {},
     return_list: bool = False,
     verbose: int = 0,
 ) -> Union[
@@ -771,6 +844,16 @@ def generate_all_clusterings(
         conventions. This argument is only compatible with sklearn-like
         clustering models taking the number of cluster as the main
         parameter.
+    force_cluster_all : bool, optional
+        If True, force all datapoints to be assigned to a cluster, by default False
+    force_cluster_all_dist_kwargs : dict, optional
+        Keyword arguments for the distance function when forcing all
+        datapoints to be assigned to a cluster, by default {}. If not
+        provided, will use the default distance metric defined in
+        :func:`pycvi.config.set_default_distance_metric` for static data
+        and the default distance metric defined in
+        :func:`pycvi.config.set_default_ts_distance_metric` for time
+        series data.
     return_list: bool, optional
         Determines whether the output should be forced to be a list,
         even when no sliding window is used, by default False.
@@ -903,6 +986,9 @@ def generate_all_clusterings(
                         model_class,
                         model_kw=model_kw,
                         fit_predict_kw=fit_predict_kw,
+                        force_cluster_all=force_cluster_all,
+                        X=fit_predict_kw[model_class_kw["X_arg_name"]],
+                        force_cluster_all_dist_kwargs=force_cluster_all_dist_kwargs,
                     )
                 except EmptyClusterError as e:
                     if verbose >= 1:
@@ -948,6 +1034,8 @@ def generate_all_clusterings(
                     model_class[model_id],
                     model_kw = model_kw[model_id],
                     fit_predict_kw = fit_predict_kw[model_id],
+                    X=fit_predict_kw[model_id]["X"],
+                    force_cluster_all_dist_kwargs=force_cluster_all_dist_kwargs,
                 )
             except EmptyClusterError as e:
                 if verbose >= 1:
