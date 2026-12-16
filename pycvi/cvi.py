@@ -1566,21 +1566,15 @@ class ScoreFunction(CVI):
             k_condition= lambda k: (k>=1)
         )
 
-    def __call__(
-        self,
-        X: np.ndarray,
-        clustering: List[List[int]],
-        cvi_kwargs: dict = {},
-    ) -> float:
-        # Force the instance's version so that the score and the
-        # selection criterion always come from the same paper
-        cvi_kwargs = {**cvi_kwargs, "paper_year": self.paper_year}
-        return super().__call__(X, clustering, cvi_kwargs)
 
     def _single_cluster(
         self,
         scores: Dict[Union[int, str], Optional[float]],
     ) -> bool:
+        """
+        Helper method to decide whether we should select k=1 based on
+        the empirical single-cluster condition
+        """
         sf1 = scores.get(1)
         sf2 = scores.get(2)
         if sf1 is None or sf2 is None:
@@ -1607,6 +1601,7 @@ class ScoreFunction(CVI):
             # If score always increases, then choose k=1
             if best_id == max(scores):
                 best_id = 1
+            # Check whether the k=1 empirical rule is satisfied
             if self._single_cluster(scores):
                 best_id = 1
         return best_id
@@ -1658,6 +1653,10 @@ class ScoreFunction(CVI):
         cvi_kw = {}
         cvi_kw["k"] = n_clusters
         cvi_kw.update(cvi_kwargs)
+
+        # Force the instance's version so that the score and the
+        # selection criterion always come from the same paper
+        cvi_kw["paper_year"] = self.paper_year
         return cvi_kw
 
     def __str__(self) -> str:

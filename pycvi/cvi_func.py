@@ -516,6 +516,7 @@ def score_function(
     k = len(clusters)
     nis = np.asarray([len(c) for c in clusters])
 
+    # ---------------------- Computing BCD ----------------------------
     # For k=1 the cluster centroid is the global centroid => bcd = 0
     # in both versions, and SF reduces to 1 - exp(-exp(-wcd))
     if k == 1:
@@ -534,6 +535,7 @@ def score_function(
             # bcd: squared distances
             bcd = np.sum(nis * np.square(dist_centroids_to_global)) / (N * k)
 
+    # ---------------------- Computing WCD ----------------------------
     if paper_year == 2007:
         # wcd: sum over clusters of the mean distance to the centroid
         sum_dist_to_centroids = np.asarray(_sum_dist_to_centroids(
@@ -549,6 +551,7 @@ def score_function(
         ))
         wcd = np.mean(np.sqrt(sum_sq_dist_to_centroids / nis))
 
+    # ---------------------- Final SF formula--------------------------
     sf = float(1 - (1 / (np.exp(np.exp(bcd - wcd)))))
 
     return sf
