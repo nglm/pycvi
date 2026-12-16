@@ -1484,16 +1484,28 @@ class ScoreFunction(CVI):
     """
     The Score function. [SF]_
 
+    Two published versions of the index are available via
+    ``paper_year``: 2007 (Saitta et al., "A Bounded Index for Cluster
+    Validity") and 2008 (Saitta et al., "A Comprehensive Validity Index
+    for Clustering"). The version determines both the formula used by
+    :func:`pycvi.cvi_func.score_function` and the empirical rule used to
+    detect the single-cluster case.
+
     This index has to be maximised to find the best clustering, but the
-    original paper Saitta et al. [2007] adds special cases:
+    original papers add special cases:
 
     - if the score always increases, then the number :math:`k = 1` is
       chosen.
     - if a maximum is found, outside the extreme :math:`k` values, then
       the argument of this maximum is chosen.
-    - it is empirically decided that if :math:`(SF_2 − SF_1) \\times d
-      \\leq 0.2` then, :math:`k = 1` is also chosen (:math:`d` being the
-      dimensionality of the data).
+    - k = 1 is also chosen if the empirical single-cluster condition
+      holds:
+      - 2007 (Eq. 9): (SF2 - SF1) * d <= eps, with eps = 0.2 by
+        default (d being the dimensionality of the data).
+      - 2008 (Eq. 16): SF1 / SF2 >= eps, with eps = 0.6 by default.
+
+      Both thresholds are empirical: the 2008 paper gives eps ~= 0.6.
+      They can be changed with ``single_cluster_threshold``.
 
     The absolute case can also be chosen (i.e. special case are
     ignored).
@@ -1505,11 +1517,45 @@ class ScoreFunction(CVI):
     cvi_type : str, optional
         Determines how the index should be interpreted, when selecting
         the best clustering, by default "original".
+    paper_year : int, optional
+        Version of the index to use, ``2007`` or ``2008``. By default
+        ``2008``. It overrides any ``paper_year`` given in
+        ``cvi_kwargs``, so that the score and the selection rule always
+        come from the same paper.
+    single_cluster_threshold : float, optional
+        Threshold eps of the empirical single-cluster
+        condition. By default ``None``, which uses the value from the
+        paper selected by ``paper_year``: ``0.2`` for 2007 and ``0.6``
+        for 2008.
+
+    Raises
+    ------
+    ValueError
+        If ``paper_year`` is not ``2007`` or ``2008``, or if
+        ``single_cluster_threshold`` is not a non-negative number.
     """
 
     cvi_types: List[str] = ["absolute", "original"]
 
-    def __init__(self, cvi_type: str = "original") -> None:
+    def __init__(
+        self,
+        cvi_type: str = "original",
+        paper_year: int = 2008,
+        single_cluster_threshold: Optional[float] = None,
+    ) -> None:
+        if paper_year not in (2007, 2008):
+            raise ValueError(
+                f"paper_year must be 2007 or 2008, got {paper_year!r}."
+            )
+        if single_cluster_threshold is None:
+            single_cluster_threshold = 0.2 if paper_year == 2007 else 0.6
+        elif not single_cluster_threshold >= 0:
+            raise ValueError(
+                "single_cluster_threshold must be a non-negative number, "
+                f"got {single_cluster_threshold!r}."
+            )
+        self.paper_year = paper_year
+        self.single_cluster_threshold = float(single_cluster_threshold)
         super().__init__(
             cvi_function=score_function,
             maximise=True,
@@ -1519,6 +1565,29 @@ class ScoreFunction(CVI):
             criterion_function=self._f_criterion,
             k_condition= lambda k: (k>=1)
         )
+
+
+    def _single_cluster(
+        self,
+        scores: Dict[Union[int, str], Optional[float]],
+    ) -> bool:
+        """
+        Helper method to decide whether we should select k=1 based on
+        the empirical single-cluster condition
+        """
+        sf1 = scores.get(1)
+        sf2 = scores.get(2)
+        if sf1 is None or sf2 is None:
+            return False
+        eps = self.single_cluster_threshold
+        if self.paper_year == 2007:
+            # Saitta 2007, Eq. 9: more than one cluster if
+            # (SF2 - SF1) * d > eps (eps = 0.2 in the paper)
+            return (sf2 - sf1) * self.d <= eps
+        # Saitta 2008, Eq. 16: single cluster if SF1 / SF2 >= eps
+        # (eps ~= 0.6 in the paper); (written as a product so that
+        # it cannot divide by zero when SF is 0)
+        return sf1 >= eps * sf2
 
     def _f_criterion(
         self,
@@ -1532,11 +1601,9 @@ class ScoreFunction(CVI):
             # If score always increases, then choose k=1
             if best_id == max(scores):
                 best_id = 1
-            if (
-                (1 in scores) and (2 in scores)
-                and ((scores[2] - scores[1]) * self.d <= 0.2)
-            ):
-                best_id=1
+            # Check whether the k=1 empirical rule is satisfied
+            if self._single_cluster(scores):
+                best_id = 1
         return best_id
 
     def get_cvi_kwargs(
@@ -1586,6 +1653,10 @@ class ScoreFunction(CVI):
         cvi_kw = {}
         cvi_kw["k"] = n_clusters
         cvi_kw.update(cvi_kwargs)
+
+        # Force the instance's version so that the score and the
+        # selection criterion always come from the same paper
+        cvi_kw["paper_year"] = self.paper_year
         return cvi_kw
 
     def __str__(self) -> str:

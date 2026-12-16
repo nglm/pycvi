@@ -463,15 +463,20 @@ def score_function(
     X : np.ndarray,
     clusters: List[List[int]],
     k: Optional[int] = None,
+    paper_year: int = 2008,
     dist_kwargs: dict = {},
     avg_kwargs: dict = {},
 ) -> float:
     """Compute the score function index for a clustering.
 
-    The square-distance version of the score function is used. The
-    parameter ``k`` is accepted for API compatibility but ignored; the
-    number of clusters is derived from ``clusters``. Thus, ``k`` is not the
-    main clustering parameter for this index.
+    Two published versions of the index are available via ``paper_year``:
+    2007 ("A Bounded Index for Cluster Validity", Saitta et al., 2007) and
+    2008 ("A Comprehensive Validity Index for Clustering", Saitta et al.,
+    2008). They differ in how the between- and within-cluster distances
+    are computed. The index is bounded in ]0, 1[ and should be maximised.
+
+    The parameter ``k`` is accepted for API compatibility but ignored;
+    the number of clusters is derived from ``clusters``.
 
     Parameters
     ----------
@@ -480,49 +485,74 @@ def score_function(
     clusters : list[list[int]]
         Indices for each cluster.
     k : int, optional
-        Ignored. Present for compatibility with CVIs whose formula uses
-        ``k`` explicitly. The number of clusters is derived from
-        ``clusters``.
+        Ignored. Present for API compatibility.
+    paper_year : int, optional
+        Version of the index to use, ``2007`` or ``2008``.
+        By default ``2008``.
     dist_kwargs : dict, optional
         Keyword arguments for the distance function. See
-        :func:`pycvi.dist.f_pdist` and :func:`pycvi.dist.f_cdist` for
-        more information.
+        :func:`pycvi.dist.f_pdist` and :func:`pycvi.dist.f_cdist`.
     avg_kwargs : dict, optional
         Keyword arguments for the average function. See
         :func:`pycvi.cluster.compute_center` and
-        :func:`pycvi.cluster.compute_centers` for more information.
+        :func:`pycvi.cluster.compute_centers`.
 
     Returns
     -------
     float
         Score function index.
+
+    Raises
+    ------
+    ValueError
+        If ``paper_year`` is not ``2007`` or ``2008``.
     """
+    if paper_year not in (2007, 2008):
+        raise ValueError(
+            f"paper_year must be 2007 or 2008, got {paper_year!r}."
+        )
+
     N = len(X)
     k = len(clusters)
+    nis = np.asarray([len(c) for c in clusters])
 
-    nis = [len(c) for c in clusters]
-
-    # List[float]: squared distances between centroids and global centroid
-    sq_dist_centroids_to_global = np.square(
-        _dist_centroids_to_global(
-            X, clusters, dist_kwargs=dist_kwargs, avg_kwargs=avg_kwargs,
+    # ---------------------- Computing BCD ----------------------------
+    # For k=1 the cluster centroid is the global centroid => bcd = 0
+    # in both versions, and SF reduces to 1 - exp(-exp(-wcd))
+    if k == 1:
+        bcd = 0
+    else:
+        # List[float]: distances between centroids and global centroid
+        dist_centroids_to_global = np.asarray(
+            _dist_centroids_to_global(
+                X, clusters, dist_kwargs=dist_kwargs, avg_kwargs=avg_kwargs,
+            )
         )
-    )
+        if paper_year == 2007:
+            # bcd: plain distances
+            bcd = np.sum(nis * dist_centroids_to_global) / (N * k)
+        else:  # 2008
+            # bcd: squared distances
+            bcd = np.sum(nis * np.square(dist_centroids_to_global)) / (N * k)
 
-    bdc = 1/(N*k) * np.sum( np.multiply(nis, sq_dist_centroids_to_global) )
+    # ---------------------- Computing WCD ----------------------------
+    if paper_year == 2007:
+        # wcd: sum over clusters of the mean distance to the centroid
+        sum_dist_to_centroids = np.asarray(_sum_dist_to_centroids(
+            X, clusters, squared=False, dist_kwargs=dist_kwargs,
+            avg_kwargs=avg_kwargs,
+        ))
+        wcd = np.sum(sum_dist_to_centroids / nis)
+    else:  # 2008
+        # wcd: mean over clusters of the RMS distance to the centroid
+        sum_sq_dist_to_centroids = np.asarray(_sum_dist_to_centroids(
+            X, clusters, squared=True, dist_kwargs=dist_kwargs,
+            avg_kwargs=avg_kwargs,
+        ))
+        wcd = np.mean(np.sqrt(sum_sq_dist_to_centroids / nis))
 
-
-    # List[float]: sum of squared distances to centroids
-    sum_sq_dist_to_centroids = _sum_dist_to_centroids(
-        X, clusters, squared=True, dist_kwargs=dist_kwargs,
-        avg_kwargs=avg_kwargs,
-    )
-
-    wdc = np.sum([
-        d / ni for (d, ni) in zip(sum_sq_dist_to_centroids, nis)
-    ])
-
-    sf = float(1 - (1 / (np.exp(np.exp(bdc - wdc)))))
+    # ---------------------- Final SF formula--------------------------
+    sf = float(1 - (1 / (np.exp(np.exp(bcd - wcd)))))
 
     return sf
 
