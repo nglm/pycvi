@@ -18,6 +18,8 @@ from sklearn.preprocessing import StandardScaler
 from aeon.clustering.averaging import elastic_barycenter_average
 from typing import Callable, List, Sequence, Union, Dict, Optional
 import time
+from copy import deepcopy
+
 from .config import (
     set_data_shape, _get_model_parameters, default_ts_average_kwargs,
     set_random_state, _use_ts_metric_with_sklearn
@@ -1020,11 +1022,12 @@ def generate_all_clusterings(
 
             # Update fit_predict_kw with the data
             # and reshape for ts_metric_with_sklearn compatibility
+            fit_predict_kw_copy = deepcopy(fit_predict_kw)
             ts_metric_with_sklearn_used = _use_ts_metric_with_sklearn(model_kw[model_id])
             if ts_metric_with_sklearn_used:
-                fit_predict_kw[model_id]["X"] = X_clus.reshape(N, -1)
+                fit_predict_kw_copy[model_id]["X"] = X_clus.reshape(N, -1)
             else:
-                fit_predict_kw[model_id]["X"] = X_clus
+                fit_predict_kw_copy[model_id]["X"] = X_clus
 
             # ---------- Fit & predict using clustering model-------
             t_start = time.time()
@@ -1033,8 +1036,8 @@ def generate_all_clusterings(
                 clusters = _generate_clustering(
                     model_class[model_id],
                     model_kw = model_kw[model_id],
-                    fit_predict_kw = fit_predict_kw[model_id],
-                    X=fit_predict_kw[model_id]["X"],
+                    fit_predict_kw = fit_predict_kw_copy[model_id],
+                    X=fit_predict_kw_copy[model_id]["X"],
                     force_cluster_all_dist_kwargs=force_cluster_all_dist_kwargs,
                 )
             except EmptyClusterError as e:
