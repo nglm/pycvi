@@ -1292,6 +1292,10 @@ class GapStatistic(CVI):
     cvi_type : str, optional
         Determines how the index should be interpreted, when selecting
         the best clustering, by default "original".
+    model_class, model_kw, fit_predict_kw, model_class_kw : optional
+        Clustering method used on the reference datasets. It should be
+        the one used on the data. By default K-Means, with a warning.
+        See :func:`pycvi.cvi_func.gap_statistic`.
     """
 
     cvi_types: List[str] = ["monotonous", "original"]
@@ -1299,6 +1303,10 @@ class GapStatistic(CVI):
     def __init__(
         self,
         cvi_type: str = "original",
+        model_class: Optional[Callable] = None,
+        model_kw: Optional[dict] = None,
+        fit_predict_kw: Optional[dict] = None,
+        model_class_kw: Optional[dict] = None,
     ) -> None:
 
         f_k_condition = lambda k: (
@@ -1317,6 +1325,12 @@ class GapStatistic(CVI):
         )
 
         self.s = {}
+        self.reference_model = {
+            "model_class": model_class,
+            "model_kw": model_kw,
+            "fit_predict_kw": fit_predict_kw,
+            "model_class_kw": model_class_kw,
+        }
 
     def _f_criterion(
         self,
@@ -1350,21 +1364,24 @@ class GapStatistic(CVI):
         """
         Get the kwargs parameters specific to Gap statistic.
 
-        Gap statistic has 4 additional parameters:
+        Gap statistic has the following additional parameters:
 
         - `k` (int): the current number of clusters.
         - `B` (int): the number of uniform samples drawn.
+        - `rng` (Generator): the random generator used to sample the
+          reference datasets.
         - `zero_type` (str): determines how to parametrize the uniform
-          distribution to sample from in the case :math:`k=0`. Possible
-          options:
+          distribution of the reference datasets. Possible options:
 
-          - `"variance"`: the uniform distribution is defined such that
-            it has the same variance and mean as the original data.
-          - `"bounds"`: the uniform distribution is defined such that
-            it has the same bounds as the original data.
+          - `"bounds"`: same bounds as the original data.
+          - `"pca"`: box aligned with the principal components of the
+            original data (method (b) in [Gap]_).
+          - `"variance"`: same mean and variance as the original data.
 
         - `return_s` (bool): determines whether the s value should also
           be returned
+        - `model_class`, `model_kw`, `fit_predict_kw`, `model_class_kw`:
+          the clustering method given at init.
 
         Parameters
         ----------
@@ -1387,6 +1404,7 @@ class GapStatistic(CVI):
             The dictionary of kwargs necessary to compute the CVI.
         """
         cvi_kw = {"B" : 10}
+        cvi_kw.update(self.reference_model)
         cvi_kw["k"] = n_clusters
         cvi_kw["rng"] = self.rng
         if self.cvi_type == "original":
