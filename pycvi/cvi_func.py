@@ -7,7 +7,7 @@ For more information about the functional API and the Object-Oriented API in pra
 
 """
 
-from typing import List, Sequence, Union, Any, Dict, Tuple, Optional, Callable
+from typing import List, Sequence, Union, Any, Dict, Tuple, Optional
 import warnings
 from sklearn.cluster import KMeans
 from aeon.clustering import TimeSeriesKMeans
@@ -28,12 +28,11 @@ def _clusters_from_uniform(
     X: np.ndarray,
     n_clusters: int,
     random_state : Union[int, RandomState, Generator] = 221,
-    model_class: Optional[Callable] = None,
-    model_kw: Optional[dict] = None,
+    model: Optional[Any] = None,
     fit_predict_kw: Optional[dict] = None,
     model_class_kw: Optional[dict] = None,
 ) -> List[List[int]]:
-    """Cluster a uniform sample with ``model_class`` (K-Means by default).
+    """Cluster a uniform sample with ``model`` (K-means by default).
 
     This helper is used by the gap statistic to cluster random datasets
     drawn from a uniform distribution.
@@ -57,9 +56,8 @@ def _clusters_from_uniform(
         to allow for reproducible results while making sure that several
         consecutive calls will yield different results.
         See :func:`pycvi.config.set_random_state` for more information.
-        Only used by the default K-Means: with ``model_class``, set
-        ``random_state`` in ``model_kw``.
-    model_class, model_kw, fit_predict_kw, model_class_kw : optional
+        Only used by the default K-means.
+    model, fit_predict_kw, model_class_kw : optional
         Clustering method, see :func:`gap_statistic`.
 
     Returns
@@ -79,10 +77,10 @@ def _clusters_from_uniform(
     random_state = set_random_state(random_state, int)
 
     # Clustering method
-    if model_class is not None:
+    if model is not None:
         m_kw, fp_kw, mc_kw = _get_model_parameters(
-            model_class,
-            model_kw=dict(model_kw or {}),
+            type(model),
+            model_kw=model.get_params(deep=False),
             fit_predict_kw=fit_predict_kw or {},
             model_class_kw=model_class_kw or {},
         )
@@ -90,7 +88,7 @@ def _clusters_from_uniform(
         if _use_ts_metric_with_sklearn(m_kw):
             X = X.reshape(N, -1)
         fp_kw[mc_kw["X_arg_name"]] = X
-        return _generate_clustering(model_class, m_kw, fp_kw)
+        return _generate_clustering(type(model), m_kw, fp_kw)
 
     # Time series case
     if len(X.shape) == 3:
@@ -400,6 +398,13 @@ def _sum_sum_dist_to_centroids(
     return res
 
 
+NO_REFERENCE_MODEL_MSG = (
+    "Gap statistic: no model given, so the reference datasets are "
+    "clustered with K-means. If your data was clustered with another "
+    "method, the gap values are biased. Pass the same estimator as model, "
+    "e.g. model=AgglomerativeClustering, with the same parameters."
+)
+
 def gap_statistic(
     X : np.ndarray,
     clusters: List[List[int]],
@@ -409,8 +414,7 @@ def gap_statistic(
     rng: Union[int, RandomState, Generator] = np.random.default_rng(611),
     return_s: bool = False,
     dist_kwargs: dict = {},
-    model_class: Optional[Callable] = None,
-    model_kw: Optional[dict] = None,
+    model: Optional[Any] = None,
     fit_predict_kw: Optional[dict] = None,
     model_class_kw: Optional[dict] = None,
 ) -> Union[float, Tuple[float, float]]:
@@ -441,16 +445,16 @@ def gap_statistic(
         Keyword arguments for the distance function. See
         :func:`pycvi.dist.f_pdist` and :func:`pycvi.dist.f_cdist` for
         more information.
-    model_class : Callable, optional
-        Sklearn-like clustering class used on the reference datasets.
-        It should be the one used to obtain ``clusters`` [Gap]_. By
-        default None: K-Means, with a ``UserWarning``.
-    model_kw : dict, optional
-        Init kwargs of ``model_class``, by default None.
+    model : sklearn-like estimator, optional
+        Clustering estimator used on the reference datasets, e.g.
+        ``AgglomerativeClustering(linkage="ward")``. It should be the
+        method used to obtain ``clusters`` [Gap]_. A new instance with
+        the same parameters and ``k`` clusters is used. By default None: K-means, with a
+        ``UserWarning``.
     fit_predict_kw : dict, optional
-        ``fit_predict`` kwargs of ``model_class``, by default None.
+        Extra kwargs for ``model.fit_predict``, by default None.
     model_class_kw : dict, optional
-        Argument names of ``model_class``, by default None. See
+        Names of ``model``'s k and X arguments, if not sklearn's. See
         :func:`pycvi.cluster.generate_all_clusterings`.
 
     Returns
@@ -461,13 +465,8 @@ def gap_statistic(
     if k == 0:
         gap = 0.
     else:
-        if model_class is None:
-            warnings.warn(
-                "Gap statistic: no model_class given, reference datasets "
-                "are clustered with K-Means. Pass the clustering method "
-                "used on the data (e.g. model_class=AgglomerativeClustering).",
-                UserWarning,
-            )
+        if model is None:
+            warnings.warn(NO_REFERENCE_MODEL_MSG, stacklevel=2)
 
         # Compute the log of the within-cluster dispersion of the clustering
         wcss = np.log(_compute_Wk(X, clusters, dist_kwargs))
@@ -482,8 +481,7 @@ def gap_statistic(
         for X_rand in random_datasets:
             clusters_rand = _clusters_from_uniform(
                 X_rand, k, rng,
-                model_class=model_class,
-                model_kw=model_kw,
+                model=model,
                 fit_predict_kw=fit_predict_kw,
                 model_class_kw=model_class_kw,
             )
