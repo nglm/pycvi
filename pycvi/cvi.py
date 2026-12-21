@@ -108,13 +108,15 @@ look at the examples in this documentation, notably
    clustering algorithms and validity indices,” IEEE Transactions on Pattern Analysis and Machine Intelligence, vol. 24, pp. 1650–1654, Dec. 2002.
 """
 
+import warnings
 import numpy as np
 from numpy.random import Generator, RandomState
 from typing import Callable, List, Sequence, Union, Any, Dict, Tuple, Optional
 
 from .cvi_func import (
     gap_statistic, silhouette, score_function, CH, hartigan, MB, SD_index,
-    SDbw_index, dunn, xie_beni, xie_beni_star, davies_bouldin
+    SDbw_index, dunn, xie_beni, xie_beni_star, davies_bouldin,
+    NO_REFERENCE_MODEL_MSG,
 )
 from .dist import reduce
 from .compute_scores import _compute_score
@@ -1292,6 +1294,10 @@ class GapStatistic(CVI):
     cvi_type : str, optional
         Determines how the index should be interpreted, when selecting
         the best clustering, by default "original".
+    model, fit_predict_kw, model_class_kw : optional
+        Clustering method used on the reference datasets, see
+        :func:`pycvi.cvi_func.gap_statistic`. By default k-means, with a
+        warning.
     """
 
     cvi_types: List[str] = ["monotonous", "original"]
@@ -1299,6 +1305,9 @@ class GapStatistic(CVI):
     def __init__(
         self,
         cvi_type: str = "original",
+        model: Optional[Any] = None,
+        fit_predict_kw: Optional[dict] = None,
+        model_class_kw: Optional[dict] = None,
     ) -> None:
 
         f_k_condition = lambda k: (
@@ -1317,6 +1326,13 @@ class GapStatistic(CVI):
         )
 
         self.s = {}
+        self.reference_model = {
+            "model": model,
+            "fit_predict_kw": fit_predict_kw,
+            "model_class_kw": model_class_kw,
+        }
+        if model is None:
+            warnings.warn(NO_REFERENCE_MODEL_MSG, stacklevel=2)
 
     def _f_criterion(
         self,
@@ -1350,21 +1366,24 @@ class GapStatistic(CVI):
         """
         Get the kwargs parameters specific to Gap statistic.
 
-        Gap statistic has 4 additional parameters:
+        Gap statistic has the following additional parameters:
 
         - `k` (int): the current number of clusters.
         - `B` (int): the number of uniform samples drawn.
+        - `rng` (Generator): the random generator used to sample the
+          reference datasets.
         - `zero_type` (str): determines how to parametrize the uniform
-          distribution to sample from in the case :math:`k=0`. Possible
-          options:
+          distribution of the reference datasets. Possible options:
 
-          - `"variance"`: the uniform distribution is defined such that
-            it has the same variance and mean as the original data.
-          - `"bounds"`: the uniform distribution is defined such that
-            it has the same bounds as the original data.
+          - `"bounds"`: same bounds as the original data.
+          - `"pca"`: box aligned with the principal components of the
+            original data (method (b) in [Gap]_).
+          - `"variance"`: same mean and variance as the original data.
 
         - `return_s` (bool): determines whether the s value should also
           be returned
+        - `model`, `fit_predict_kw`, `model_class_kw`: the clustering
+          method given at init.
 
         Parameters
         ----------
@@ -1386,7 +1405,7 @@ class GapStatistic(CVI):
         dict
             The dictionary of kwargs necessary to compute the CVI.
         """
-        cvi_kw = {"B" : 10}
+        cvi_kw = {"B" : 10, **self.reference_model}
         cvi_kw["k"] = n_clusters
         cvi_kw["rng"] = self.rng
         if self.cvi_type == "original":
@@ -1435,13 +1454,16 @@ class GapStatistic(CVI):
             clusters. Note that most CVIs don't accept the case
             :math:`k=0`
         """
-        if self.cvi_type == "original":
-            gap, s =  super().__call__(X, clustering, cvi_kwargs)
-            k = cvi_kwargs["k"]
-            self.s[k] = s
-            return gap
-        else:
-            return super().__call__(X, clustering, cvi_kwargs)
+        # Already warned at init, not once per k
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", NO_REFERENCE_MODEL_MSG)
+            if self.cvi_type == "original":
+                gap, s =  super().__call__(X, clustering, cvi_kwargs)
+                k = cvi_kwargs["k"]
+                self.s[k] = s
+                return gap
+            else:
+                return super().__call__(X, clustering, cvi_kwargs)
 
     def __str__(self) -> str:
         return 'GapStatistic_{}'.format(self.cvi_type)
