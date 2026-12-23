@@ -396,7 +396,8 @@ def gap_statistic(
         Indices for each cluster.
     k : int, optional
         Number of clusters. ``k`` is the main clustering parameter and is
-        required to cluster the reference datasets used by the statistic.
+        used to cluster the reference datasets. By default
+        ``len(clusters)``. The case ``k=0`` must be passed explicitly.
     B : int, optional
         Number of uniform samples drawn.
     zero_type : {"variance", "bounds"}, optional
@@ -415,6 +416,9 @@ def gap_statistic(
     float or tuple[float, float]
         Gap statistic, and optionally `s` when `return_s=True`.
     """
+    if k is None:
+        k = len(clusters)
+
     if k == 0:
         gap = 0.
     else:
@@ -578,6 +582,8 @@ def hartigan(
     k : int, optional
         Number of clusters. ``k`` is the main clustering parameter and is
         used to compare the current clustering with the one for ``k+1``.
+        By default ``len(clusters)``. The case ``k=0`` must be passed
+        explicitly.
     clusters_next : list[list[int]], optional
         Clustering for $k+1$.
     X1 : np.ndarray, optional
@@ -600,6 +606,9 @@ def hartigan(
         inputs.
     """
     N = len(X)
+    if k is None:
+        k = len(clusters)
+
     # We can't compute using the next clustering, but in any case,
     # we'll have Wk=0
     if k == N:
@@ -737,8 +746,10 @@ def CH(
     clusters : list[list[int]]
         Indices for each cluster.
     k : int, optional
-        Number of clusters. ``k`` is explicitly used in its formula, but
-        the index can still be used as an absolute CVI.
+        Number of clusters, by default ``len(clusters)``. To compute the
+        ``k=0`` baseline (uniform data), pass ``k=0`` explicitly (its
+        ``clusters`` contains one group, so it would otherwise be
+        treated as ``k=1`).
     X1 : np.ndarray, optional
         Dataset used when $k=0$ (uniform sample case).
     zero_type : {"variance", "bounds"}, optional
@@ -760,6 +771,8 @@ def CH(
         Calinski–Harabasz index.
     """
     N = len(X)
+    if k is None:
+        k = len(clusters)
 
     # If we forget about the (N-k) / (k-1) factor, CH is defined and
     # is equal to 0
@@ -855,8 +868,7 @@ def MB(
     clusters : list[list[int]]
         Indices for each cluster.
     k : int, optional
-        Number of clusters. ``k`` is explicitly used in its formula, but
-        the index can still be used as an absolute CVI.
+        Number of clusters, by default ``len(clusters)``.
     p : int, optional
         Exponent applied to the index after combining within- and
         between-cluster distances.
@@ -875,6 +887,9 @@ def MB(
         Maulik–Bandyopadhyay index.
     """
     N = len(X)
+    if k is None:
+        k = len(clusters)
+
     if k == 1 or k==N:
         I = 0.
     else:
