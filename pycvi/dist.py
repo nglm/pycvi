@@ -131,12 +131,12 @@ def f_pdist(
     # ------------------- Static data ------------------------------
     if len(dims) == 2:
 
-        # Case where the user provides a custom callable
-        if "CALLABLE" in dist_kwargs:
-            distance_function = dist_kwargs.pop("CALLABLE")
-        # Uses scipy.spatial.distance.pdist by default
-        else:
-            distance_function = pdist
+        # Copy so that the pop does not modify the caller's dict, which CVIs
+        # reuse across several distance computations
+        dist_kwargs = dict(dist_kwargs)
+
+        # Custom callable if provided, scipy.spatial.distance.pdist otherwise
+        distance_function = dist_kwargs.pop("CALLABLE", pdist)
 
         dist = distance_function(
             cluster,
@@ -258,12 +258,12 @@ def f_cdist(
     # ------------------- Static data ------------------------------
     if len(dims) == 2:
 
-        # Case where the user provides a custom callable
-        if "CALLABLE" in dist_kwargs:
-            distance_function = dist_kwargs.pop("CALLABLE")
-        # Uses scipy.spatial.distance.cdist by default
-        else:
-            distance_function = cdist
+        # Copy so that the pop does not modify the caller's dict, which CVIs
+        # reuse across several distance computations
+        dist_kwargs = dict(dist_kwargs)
+
+        # Custom callable if provided, scipy.spatial.distance.cdist otherwise
+        distance_function = dist_kwargs.pop("CALLABLE", cdist)
 
         dist = distance_function(
             clusterA,
