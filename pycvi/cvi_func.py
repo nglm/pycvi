@@ -1068,8 +1068,9 @@ def SD_index(
     clusters : list[list[int]]
         Indices for each cluster.
     alpha : float, optional
-        Constant in the SD index formula. If ``None``, it defaults to
-        :math:`Dis(k_{max})`.
+        Weighting factor :math:`Dis(k_{max})`, where :math:`k_{max}` is
+        the maximum number of clusters considered. If ``None``,
+        :math:`k_{max}` is assumed to be the number of datapoints.
     dist_kwargs : dict, optional
         Keyword arguments for the distance function. See
         :func:`pycvi.dist.f_pdist` and :func:`pycvi.dist.f_cdist` for
@@ -1088,7 +1089,10 @@ def SD_index(
         X, clusters=clusters, dist_kwargs=dist_kwargs, avg_kwargs=avg_kwargs
     )
 
-    # If alpha is None, assume that k_max = N
+    # alpha = Dis(k_max), see Eq. 6 in ("Quality scheme assessment in the
+    # clustering process", Halkidi et al., 2000).
+    # If alpha is None, assume that k_max = N (fallback for direct calls,
+    # not described in the paper)
     if alpha is None:
 
         alpha_aux = [
@@ -1107,6 +1111,7 @@ def SD_index(
         X, clusters=clusters, dist_kwargs=dist_kwargs, avg_kwargs=avg_kwargs
     )
 
+    # Eq. 6 (Halkidi et al., 2000)
     res = float(alpha * scat + dis)
     return res
 
