@@ -1182,7 +1182,9 @@ def SDbw_index(
     # Referred as "the average standard deviation of clusters" in the
     # article
     stdev = float(1/k * np.sqrt(np.sum([
-        np.linalg.norm(_var(X[c]))
+        np.linalg.norm(
+            _var(X[c], dist_kwargs=dist_kwargs, avg_kwargs=avg_kwargs)
+        )
         for c in clusters
     ])))
 
