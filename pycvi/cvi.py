@@ -114,7 +114,7 @@ from typing import Callable, List, Sequence, Union, Any, Dict, Tuple, Optional
 
 from .cvi_func import (
     gap_statistic, silhouette, score_function, CH, hartigan, MB, SD_index,
-    SDbw_index, dunn, xie_beni, xie_beni_star, davies_bouldin
+    SDbw_index, dunn, xie_beni, xie_beni_star, davies_bouldin, _dis
 )
 from .dist import reduce
 from .compute_scores import _compute_score
@@ -1815,6 +1815,17 @@ class SD(CVI):
         """
         cvi_kw = {"alpha" : None}
         cvi_kw.update(cvi_kwargs)
+        # alpha = Dis(k_max), with k_max the largest number of clusters given
+        # See [SD], Eq. 6 (definition of alpha) and Sect. 4.1, step 3 (alpha
+        # computed once, from the largest k)
+        # filter (...) skips missing (None) or empty clusterings
+        if cvi_kw["alpha"] is None and clusterings_t:
+            cvi_kw["alpha"] = _dis(
+                X_clus,
+                max(filter(None, clusterings_t.values()), key=len),
+                dist_kwargs=cvi_kw.get("dist_kwargs", {}),
+                avg_kwargs=cvi_kw.get("avg_kwargs", {}),
+            )
         return cvi_kw
 
     def __str__(self) -> str:
