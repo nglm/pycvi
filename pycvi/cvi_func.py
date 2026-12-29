@@ -1436,6 +1436,11 @@ def davies_bouldin(
     The number of clusters is derived from ``clusters``; ``k`` is not an
     input to this index and is not the main clustering parameter.
 
+    The cluster spread :math:`S_i` uses :math:`q = p`, so by default
+    :math:`q = 2` (root mean square of the distances to the centroid).
+    ``sklearn.metrics.davies_bouldin_score`` uses :math:`q = 1` (mean
+    distance), so the two can give different values.
+
     Parameters
     ----------
     X : np.ndarray
@@ -1462,9 +1467,12 @@ def davies_bouldin(
 
     dist_kwargs_Sis = dist_kwargs.copy()
 
-    if len(np.shape(X)) == 2:
+    # Static data defaults to Minkowski. A custom CALLABLE is left as is,
+    # and "p" is only added for Minkowski as other metrics reject it
+    if len(np.shape(X)) == 2 and "CALLABLE" not in dist_kwargs_Sis:
         dist_kwargs_Sis.setdefault("metric", "minkowski")
-        dist_kwargs_Sis.setdefault("p", p)
+        if dist_kwargs_Sis["metric"] == "minkowski":
+            dist_kwargs_Sis.setdefault("p", p)
 
     dist_to_centroids = _dist_to_centroids(
         X, clusters, dist_kwargs=dist_kwargs_Sis, avg_kwargs=avg_kwargs,
@@ -1476,11 +1484,8 @@ def davies_bouldin(
         for (ni, d) in zip(nis, dist_to_centroids)
     ]
 
-    dist_kwargs_btw_centroids = dist_kwargs.copy()
-
-    if len(np.shape(X)) == 2:
-        dist_kwargs_btw_centroids.setdefault("metric", "minkowski")
-        dist_kwargs_btw_centroids.setdefault("p", p)
+    # Same settings as for S_is
+    dist_kwargs_btw_centroids = dist_kwargs_Sis.copy()
 
     dist_between_centroids = _dist_between_centroids(
         X, clusters, all=True, dist_kwargs=dist_kwargs_btw_centroids,
