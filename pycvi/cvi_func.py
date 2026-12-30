@@ -20,7 +20,7 @@ from .cluster import (
 from .config import (
     set_random_state,
 )
-from .exceptions import ShapeError
+from .exceptions import ShapeError, InvalidKError
 
 def _clusters_from_uniform(
     X: np.ndarray,
@@ -641,6 +641,8 @@ def silhouette(
         clusters: List[List[int]],
         dist_kwargs: dict = {},
         avg_kwargs: dict = {},
+        k: Optional[int] = None,
+        margin: float = 0.,
 ) -> float:
     """Compute the silhouette score for a clustering.
 
@@ -660,6 +662,13 @@ def silhouette(
     avg_kwargs : dict, optional
         Keyword arguments for the average function (not used here, only
         present for compatibility with other CVI)
+    k : int, optional
+        Not used here, the class uses it to reject ``k=0``.
+    margin : float, optional
+        With a single cluster, ``b(i)`` is the mean distance to the corners
+        of the PCA-aligned bounding box of the data. Along each principal
+        direction, the box is enlarged on both sides by this fraction of
+        its length in that direction, by default 0.
 
     Returns
     -------
@@ -673,6 +682,37 @@ def silhouette(
     # Silhouette width s(i) of every object i in the dataset
     s_all = []
     nis = [len(c) for c in clusters]
+
+    # With a single cluster, the box corners stand for the other one
+    if len(clusters) == 1:
+        # The box has 2**d corners (d = features x time steps), so the cost
+        # grows exponentially with d. For Euclidean distance: PCA is
+        # O(N*d**2) and the distances to the corners O(N * 2**d * d).
+        # The limit of 10d (1024 corners) is a practical choice
+        if np.prod(X.shape[1:]) > 10:
+            raise InvalidKError(
+                "The silhouette score for k=1 is limited to data with at most "
+                "10 dimensions. Please reduce the number of dimensions."
+            )
+        # One row per datapoint (time series are flattened)
+        flat = X[clusters[0]].reshape(nis[0], -1)
+        # Principal directions = rows of Vt, from the SVD of centred data
+        mean = flat.mean(axis=0)
+        Vt = np.linalg.svd(flat - mean, full_matrices=False)[2]
+        # Coordinates of the points along these directions
+        Z = (flat - mean) @ Vt.T
+        # The box spans [min, max] of each coordinate, plus the margin
+        # A margin makes the box bigger: both ends of each side move outward
+        # by margin * length, e.g. with margin=0.5 a 10 x 2 box becomes
+        # 20 x 4, so the k=1 score goes up, as the corners move further from
+        # the points and b(i) grows
+        pad = margin * np.ptp(Z, axis=0)
+        # All min/max combinations (2**d corners), one per row, then
+        # rotated and shifted back to the original space
+        grid = np.meshgrid(*zip(Z.min(axis=0) - pad, Z.max(axis=0) + pad))
+        corners = np.stack(grid, axis=-1).reshape(-1, len(pad)) @ Vt + mean
+        # Same shape as the datapoints, to compute distances to them
+        corners = corners.reshape(-1, *X.shape[1:])
 
     for i1, c1 in enumerate(clusters):
 
@@ -694,12 +734,15 @@ def silhouette(
 
         # Compute 'b' for all x (=X[m]) in c1: mean distance to the
         # closest other cluster
+        # With a single cluster, `others` is empty, so the box corners are
+        # used instead
+        others = [X[c2] for i2, c2 in enumerate(clusters) if i1 != i2]
         b = [np.amin([
             np.mean(f_cdist(
-                X[c2],
+                other,
                 np.expand_dims(X[m], 0),
                 dist_kwargs=dist_kwargs
-            )) for i2, c2 in enumerate(clusters) if i1 != i2
+            )) for other in others or [corners]
         ]) for m in c1]
 
         # Silhouette width s(i) = (b - a) / max(a, b) of each x in c1
