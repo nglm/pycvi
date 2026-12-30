@@ -1474,8 +1474,14 @@ class Silhouette(CVI):
             improve=None,
             cvi_type=cvi_type,
             k_as_main_param=False,
-            k_condition= lambda k: (k>=2)
+            k_condition= lambda k: (k>=1)
         )
+
+    def get_cvi_kwargs(self, X_clus=None, clusterings_t=None,
+                       n_clusters=None, cvi_kwargs={}) -> dict:
+        # k=0 and k=1 both come as a single cluster. To reject k=0, we need
+        # the real k as len(clusters) alone can not tell the two cases apart
+        return {**cvi_kwargs, "k": n_clusters}
 
     def __str__(self) -> str:
         return 'Silhouette'
